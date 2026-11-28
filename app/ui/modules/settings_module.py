@@ -43,7 +43,7 @@ from qfluentwidgets import (
     ToolButton,
 )
 
-from qfluentwidgets import setTheme, setThemeColor, Theme
+from qfluentwidgets import setThemeColor
 
 from app.core.paths import (
     backups_default_dir,
@@ -54,6 +54,7 @@ from app.core.paths import (
 )
 from app.printing.ticket_builder import build_test_ticket_text
 from app.ui.common import confirm, fi, load_logo_pixmap
+from app.ui.styles.theme import TEXT_SECONDARY
 from app.ui.dialogs.ticket_dialogs import TicketPreviewDialog
 
 
@@ -119,7 +120,7 @@ class SettingsModule(ScrollArea):
         self._logo_preview = QLabel()
         self._logo_preview.setFixedSize(88, 88)
         self._logo_preview.setStyleSheet(
-            "border: 1px dashed #98989d; border-radius: 10px; background: transparent;")
+            f"border: 1px dashed {TEXT_SECONDARY}; border-radius: 10px; background: transparent;")
         buttons_box = QVBoxLayout()
         pick_button = PushButton("Elegir logo…")
         pick_button.setIcon(fi("PHOTO", "IMAGE", "FOLDER"))
@@ -424,13 +425,9 @@ class SettingsModule(ScrollArea):
         layout.addWidget(SubtitleLabel("Apariencia"))
 
         theme_row = QHBoxLayout()
-        theme_row.addWidget(CaptionLabel("Tema:"))
-        self._theme_combo = ComboBox()
-        self._theme_combo.addItem("Automático (según Windows)", userData="auto")
-        self._theme_combo.addItem("Claro", userData="light")
-        self._theme_combo.addItem("Oscuro", userData="dark")
-        self._theme_combo.currentIndexChanged.connect(self._apply_theme)
-        theme_row.addWidget(self._theme_combo)
+        # El tema SIEMPRE es claro (profesional, azul corporativo): sin
+        # selector de tema — solo el color de acento es configurable.
+        theme_row.addWidget(CaptionLabel("Tema: claro (único)"))
         theme_row.addSpacing(24)
         theme_row.addWidget(CaptionLabel("Color de acento:"))
         self._accent_button = PushButton("Elegir color…")
@@ -440,21 +437,12 @@ class SettingsModule(ScrollArea):
         layout.addLayout(theme_row)
         return card
 
-    def _apply_theme(self) -> None:
-        value = self._theme_combo.currentData() or "auto"
-        theme_map = {"auto": Theme.AUTO, "light": Theme.LIGHT, "dark": Theme.DARK}
-        try:
-            setTheme(theme_map.get(value, Theme.AUTO))
-        except Exception:  # pragma: no cover
-            setTheme(Theme.LIGHT)
-        self.ctx.settings.set("ui.theme", value)
-        self._notify("Tema aplicado", f"Modo {value}.")
-
     def _pick_accent(self) -> None:
         """Abre el selector, valida el color y lo aplica sin reiniciar."""
         from PySide6.QtGui import QColor
 
-        DEFAULT_ACCENT = "#ff7a1a"
+        from app.ui.styles.theme import DEFAULT_ACCENT
+
         current = str(self.ctx.settings.get("ui.accent", DEFAULT_ACCENT) or "")
         initial = QColor(current) if QColor(current).isValid() else QColor(DEFAULT_ACCENT)
 
@@ -648,8 +636,6 @@ class SettingsModule(ScrollArea):
         self._notify_stale_check.setChecked(bool(s.get("inventory.notify_stale", True)))
         self._system_check.setChecked(
             bool(s.get("inventory.system_notifications", False)))
-        self._theme_combo.setCurrentIndex(
-            {"auto": 0, "light": 1, "dark": 2}.get(str(s.get("ui.theme", "auto")), 0))
         self._backup_dir_edit.setText(s.get("paths.backup_dir", ""))
         self._reload_printers()
         self._refresh_logo_preview()

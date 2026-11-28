@@ -27,6 +27,7 @@ from qfluentwidgets import (
 from app.core.services.sales_service import PAYMENT_METHODS
 from app.printing.ticket_builder import money
 from app.ui.common import currency_of, format_dt
+from app.ui.styles.theme import DANGER, SUCCESS
 
 
 class OpenCashDialog(MessageBoxBase):
@@ -139,7 +140,7 @@ class CashCutDialog(MessageBoxBase):
         expected = float(self.session["initial_fund"]) + self.ctx.sales.session_totals(
             self.session["id"])["methods"].get("efectivo", {}).get("total", 0)
         difference = self._counted_edit.value() - expected
-        color = "#22a06b" if abs(difference) < 0.01 else "#d13438"
+        color = SUCCESS if abs(difference) < 0.01 else DANGER
         text = "Diferencia: $0.00 (cuadra ✓)" if abs(difference) < 0.01 else (
             f"Sobra: {money(difference, self.currency)}"
             if difference > 0

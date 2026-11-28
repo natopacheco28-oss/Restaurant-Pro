@@ -39,8 +39,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "auto_print": True,      # imprimir ticket automáticamente al cobrar
     },
     "ui": {
-        "theme": "auto",         # auto | light | dark
-        "accent": "#ff7a1a",     # color de acento (naranja del logo)
+        # SOLO existe el tema claro (se fuerza en application.py). La clave
+        # "theme" se conserva por compatibilidad con configuraciones viejas
+        # pero ya no tiene ningún efecto.
+        "theme": "light",
+        "accent": None,          # None → usa DEFAULT_ACCENT del tema
     },
     "paths": {
         "backup_dir": "",        # carpeta de respaldos configurable

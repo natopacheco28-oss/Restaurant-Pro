@@ -19,11 +19,18 @@ from qfluentwidgets import (
 )
 
 from app.printing.ticket_builder import money
+from app.ui.styles.theme import (
+    ACCENT,
+    DANGER,
+    SUCCESS,
+    TEXT_SECONDARY,
+    WARNING,
+)
 
-# Paleta de estados (claro/oscuro: tonos legibles en ambos temas)
-COLOR_OK = "#22a06b"       # verde: vigente / normal / cuadra
-COLOR_WARN = "#e6a23c"     # naranja: por caducar / stock bajo
-COLOR_ERROR = "#d13438"    # rojo: vencido / agotado / faltante
+# Paleta de estados — SOLO desde el tema (app/ui/styles/theme.py)
+COLOR_OK = SUCCESS        # verde: vigente / normal / cuadra
+COLOR_WARN = WARNING      # naranja: por caducar / stock bajo
+COLOR_ERROR = DANGER      # rojo: vencido / agotado / faltante
 
 
 def badge_label(text: str, color: str) -> QLabel:
@@ -114,7 +121,7 @@ def placeholder_logo(size: int = 96) -> QPixmap:
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setBrush(QColor("#ff7a1a"))
+    painter.setBrush(QColor(ACCENT))
     painter.setPen(Qt.PenStyle.NoPen)
     painter.drawEllipse(4, 4, size - 8, size - 8)
     painter.setPen(QColor("white"))
@@ -161,13 +168,14 @@ class EditModeBanner(QWidget):
         unlocked = self.ctx.security.is_unlocked
         if unlocked:
             self._status_label.setText("Modo edición activo — puede modificar catálogo e inventario")
-            self._status_label.setStyleSheet("color: #22a06b; font-weight: 600;")
+            self._status_label.setStyleSheet(
+                f"color: {SUCCESS}; font-weight: 600;")
             self._toggle_button.setText("Bloquear")
             self._toggle_button.setIcon(fi("CLOSE", "CANCEL"))
             self._icon_label.setText("🔓")
         else:
             self._status_label.setText("Edición bloqueada — se requiere la clave maestra")
-            self._status_label.setStyleSheet("color: #98989d;")
+            self._status_label.setStyleSheet(f"color: {TEXT_SECONDARY};")
             self._toggle_button.setText("Desbloquear edición")
             self._toggle_button.setIcon(fi("UNLOCK", "CERTIFICATE", "EDIT"))
             self._icon_label.setText("🔒")
@@ -285,7 +293,7 @@ class ProductCard(CardWidget):
 
         price = money(float(product["price"]), currency_of(settings))
         price_label = SubtitleLabel(price)
-        price_label.setStyleSheet("color: #ff7a1a;")
+        price_label.setStyleSheet(f"color: {ACCENT};")
         layout.addWidget(price_label)
 
     def _build_thumbnail(self, settings) -> QPixmap:
@@ -309,7 +317,8 @@ class ProductCard(CardWidget):
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = QColor("#ff7a1a") if self.product.get("available", True) else QColor("#98989d")
+        color = QColor(ACCENT if self.product.get("available", True)
+                       else TEXT_SECONDARY)
         painter.setBrush(color)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawEllipse(0, 0, size, size)

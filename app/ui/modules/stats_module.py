@@ -47,10 +47,11 @@ try:
 except ImportError:  # pragma: no cover
     HAS_CHARTS = False
 
-from qfluentwidgets import isDarkTheme, qconfig
+
 
 from app.printing.ticket_builder import money
 from app.ui.common import COLOR_ERROR, COLOR_WARN, KPICard, currency_of, fi
+from app.ui.styles.theme import ACCENT, TEXT
 
 # Presets del filtro de fechas
 PRESETS = ["Hoy", "Ayer", "Últimos 7 días", "Esta semana", "Este mes",
@@ -89,7 +90,6 @@ class StatsModule(QWidget):
         self.refresh()
 
         self.ctx.bus.salesChanged.connect(self.refresh)
-        qconfig.themeChanged.connect(self.refresh)  # reestilizar al cambiar tema
 
     # ==================================================================
     # UI
@@ -351,7 +351,7 @@ class StatsModule(QWidget):
         series = QPieSeries()
         for row in buckets:
             slice_ = series.append(str(row["bucket"]), max(float(row["total"]), 0.001))
-            slice_.setLabelColor(QColor("#1a1a1a"))
+            slice_.setLabelColor(QColor(TEXT))
         chart = QChart()
         chart.addSeries(series)
         chart.legend().show()
@@ -374,15 +374,12 @@ class StatsModule(QWidget):
         self._chart_layouts[key].addWidget(placeholder, 1)
 
     def _style_chart(self, chart: "QChart") -> None:  # type: ignore[name-defined]
-        """Estilo Fluent claro/oscuro de la gráfica."""
+        """Estilo de la gráfica — SIEMPRE claro, colores del tema."""
         from PySide6.QtGui import QColor
 
-        dark = isDarkTheme()
-        chart.setTheme(QChart.ChartTheme.ChartThemeDark if dark
-                       else QChart.ChartTheme.ChartThemeLight)
+        chart.setTheme(QChart.ChartTheme.ChartThemeLight)
         chart.setBackgroundRoundness(0)
-        color = QColor("#ffffff" if dark else "#1a1a1a")
-        chart.setTitleBrush(color)
+        chart.setTitleBrush(QColor(TEXT))
 
     def _replace_holder(self, key: str, widget: QWidget) -> None:
         """Sustituye el placeholder por la vista de gráfica en la tarjeta."""
@@ -400,7 +397,7 @@ class StatsModule(QWidget):
 
         series = QBarSeries()
         bar_set = QBarSet("Ventas")
-        bar_set.setColor(QColor("#ff7a1a"))
+        bar_set.setColor(QColor(ACCENT))
         categories = []
         for row in buckets:
             categories.append(str(row["bucket"]))
@@ -454,7 +451,7 @@ class StatsModule(QWidget):
         for index, row in enumerate(buckets):
             label = PAYMENT_METHODS.get(row["bucket"], str(row["bucket"]))
             slice_ = series.append(label, float(row["total"]))
-            slice_.setLabelColor(QColor("#1a1a1a"))
+            slice_.setLabelColor(QColor(TEXT))
         chart = QChart()
         chart.addSeries(series)
         chart.legend().show()

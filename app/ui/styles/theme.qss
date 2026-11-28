@@ -1,0 +1,75 @@
+/* Hoja de estilos global de Restaurante Pro — TEMA CLARO ÚNICO.
+   Los valores provienen de app/ui/styles/theme.py (la fuente única de
+   verdad). Solo reglas globales seguras: los widgets Fluent de
+   qfluentwidgets traen su propio QSS y no deben sobreescribirse aquí. */
+
+/* Fondo de la aplicación y del contenido */
+QWidget#AppRoot {
+    background: #F3F5F8;
+}
+
+/* Tooltips legibles sobre el tema claro */
+QToolTip {
+    background: #1F3A5F;
+    color: #FFFFFF;
+    border: 1px solid #D5DBE3;
+    padding: 4px 8px;
+    font-family: "Segoe UI";
+    font-size: 12px;
+}
+
+/* Menús de contexto nativos */
+QMenu {
+    background: #FFFFFF;
+    border: 1px solid #D5DBE3;
+    border-radius: 8px;
+    padding: 4px;
+}
+QMenu::item {
+    padding: 6px 24px 6px 12px;
+    color: #1F2937;
+    font-size: 14px;
+}
+QMenu::item:selected {
+    background: rgba(37, 99, 235, 0.12);
+    color: #1F2937;
+}
+QMenu::separator {
+    height: 1px;
+    background: #D5DBE3;
+    margin: 4px 8px;
+}
+
+/* Barras de desplazamiento discretas */
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical {
+    background: rgba(31, 58, 95, 0.28);
+    border-radius: 4px;
+    min-height: 32px;
+}
+QScrollBar::handle:vertical:hover {
+    background: rgba(31, 58, 95, 0.45);
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+QScrollBar:horizontal {
+    background: transparent;
+    height: 10px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal {
+    background: rgba(31, 58, 95, 0.28);
+    border-radius: 4px;
+    min-width: 32px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: rgba(31, 58, 95, 0.45);
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0px;
+}
