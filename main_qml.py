@@ -7,9 +7,14 @@ modales viven en `app/qml/`; Python conserva toda la lógica de negocio
 Ejecutar en desarrollo:  python main_qml.py
 El .exe de Windows se genera con GitHub Actions + PyInstaller
 (ver .github/workflows/build.yml y restaurante_pro.spec).
+
+Variables de diagnóstico:
+    RESTPRO_SMOKE=/ruta/captura.png  → toma una captura al cargar y sale
+                                       (usado por scripts/smoke_qml.py y CI)
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -22,30 +27,54 @@ else:
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+SMOKE_OUT = os.environ.get("RESTPRO_SMOKE", "")
+
 
 def _qml_dir() -> Path:
     """Carpeta con los archivos .qml (dev o recursos empaquetados)."""
     if getattr(sys, "frozen", False):
         meipass = getattr(sys, "_MEIPASS", None)
-        base = Path(meipass) if meipass else (
-            PROJECT_ROOT / "_internal")
+        base = Path(meipass) if meipass else PROJECT_ROOT / "_internal"
         return base / "app" / "qml"
     return PROJECT_ROOT / "app" / "qml"
 
 
+def _show_fatal(title: str, detail: str) -> None:
+    """Muestra SIEMPRE los errores de arranque (jamás cerrarse en silencio)."""
+    try:
+        from PySide6.QtWidgets import QApplication, QMessageBox
+
+        if QApplication.instance() is None:
+            QApplication([])
+        QMessageBox.critical(None, title, detail)
+    except Exception:
+        pass
+    try:
+        import logging
+
+        logging.getLogger("restaurante").error("%s\n%s", title, detail)
+    except Exception:
+        pass
+
+
 def main() -> int:
     # Política HiDPI antes de crear la aplicación
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import Qt, QTimer, QUrl, qInstallMessageHandler
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 
-    # Estilo de controles Basic: permite personalizar 100% la apariencia
-    from PySide6.QtQuickControls2 import QQuickStyle
+    # Estilo de controles Basic: permite personalizar 100% la apariencia.
+    # Si el módulo no estuviera disponible, el estilo se fija por entorno
+    # para no abortar el arranque con una excepción invisible.
+    try:
+        from PySide6.QtQuickControls2 import QQuickStyle
 
-    QQuickStyle.setStyle("Basic")
+        QQuickStyle.setStyle("Basic")
+    except Exception:
+        os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
     app = QApplication(sys.argv)
 
@@ -54,8 +83,8 @@ def main() -> int:
         check_write_permissions,
         setup_logging,
     )
-    from app.version import APP_DESCRIPTION, APP_NAME, APP_VERSION
-    from app.core.paths import icon_asset_path
+    from app.core.paths import icon_asset_path  # noqa: E402
+    from app.version import APP_DESCRIPTION, APP_NAME, APP_VERSION  # noqa: E402
 
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(f"{APP_NAME} — {APP_DESCRIPTION}")
@@ -63,24 +92,32 @@ def main() -> int:
     app.setWindowIcon(QIcon(str(icon_asset_path())))
 
     setup_logging()
+    from app.application import log  # noqa: E402
+
     if not check_write_permissions():
         return 1
-    build_context()
 
-    # Recursos compilados (frozen) y registro del puente Python → QML
     try:
-        import app.qml_rc as _qml_rc  # type: ignore  # recursos compilados
+        build_context()
+    except Exception as exc:  # noqa: BLE001 — visible para el usuario
+        detail = f"No se pudieron inicializar los servicios.\n\n{exc}"
+        log.exception("build_context falló")
+        _show_fatal("Error al iniciar Restaurante Pro", detail)
+        return 1
 
-        assert _qml_rc is not None
-        main_qml_url = "qrc:/qml/pages/MainWindow.qml"
-    except ImportError:
-        main_qml_url = ""
+    # Captura de advertencias/errores de QML: quedan en el log y, si la
+    # interfaz no llega a cargar, se muestran en un diálogo (nada silencioso).
+    qml_messages: list[str] = []
 
-    from PySide6.QtCore import QUrl
-    from PySide6.QtQml import QQmlApplicationEngine
+    def _qml_message(mode, context, message) -> None:
+        qml_messages.append(str(message))
 
-    from app.bridge.registry import install
-    from app.context import ctx
+    qInstallMessageHandler(_qml_message)
+
+    from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
+
+    from app.bridge.registry import install  # noqa: E402
+    from app.context import ctx  # noqa: E402
 
     engine = QQmlApplicationEngine()
     qml_path = _qml_dir()
@@ -88,20 +125,55 @@ def main() -> int:
 
     bridge = install(ctx, engine)
 
-    if not main_qml_url:
-        main_qml_url = str(qml_path / "pages" / "MainWindow.qml")
-    engine.load(QUrl(main_qml_url))
+    main_qml_file = qml_path / "pages" / "MainWindow.qml"
+    # IMPORTANTE: QUrl.fromLocalFile — con QUrl(str) Windows interpreta
+    # "C:" como esquema y la carga falla en silencio.
+    engine.load(QUrl.fromLocalFile(str(main_qml_file)))
 
     if not engine.rootObjects():
-        from app.application import log
-
-        log.error("No se pudo cargar la interfaz QML: %s", main_qml_url)
+        detail = "\n".join(qml_messages[-15:]) or "sin detalles del motor QML"
+        _show_fatal(
+            "Error al iniciar la interfaz",
+            f"No se pudo cargar la interfaz gráfica.\n\n{detail}\n\n"
+            f"Archivo: {main_qml_file}\n"
+            f"Más detalle en data/logs/app.log",
+        )
         return 1
 
     # El puente debe sobrevivir al final de main() (evita GC)
     app._bridge = bridge  # type: ignore[attr-defined]
+
+    if SMOKE_OUT:
+        out = Path(SMOKE_OUT)
+
+        def _smoke_capture() -> None:
+            try:
+                root = engine.rootObjects()[0]
+                image = root.grabWindow()
+                out.parent.mkdir(parents=True, exist_ok=True)
+                image.save(str(out))
+                log.info("SMOKE captura guardada en %s", out)
+            except Exception as exc:  # noqa: BLE001
+                log.error("SMOKE captura falló: %s", exc)
+            app.quit()
+
+        QTimer.singleShot(2500, _smoke_capture)
+        QTimer.singleShot(15000, app.quit)
+
     return app.exec()
 
 
+def run() -> int:
+    """Punto de entrada: cualquier error de arranque es VISIBLE."""
+    try:
+        return main()
+    except Exception:
+        import traceback
+
+        text = traceback.format_exc()
+        _show_fatal("Error al iniciar Restaurante Pro", text[-2000:])
+        return 1
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())

@@ -46,7 +46,7 @@ def main() -> int:
 
     bridge = install(ctx, engine)  # referencia viva mientras el motor carga
 
-    engine.load(QUrl(str(qml_dir / "pages" / "MainWindow.qml")))
+    engine.load(QUrl.fromLocalFile(str(qml_dir / "pages" / "MainWindow.qml")))
     if not engine.rootObjects():
         print("FALLO: la interfaz QML no cargó (revisa los warnings arriba)")
         return 1
