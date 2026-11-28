@@ -27,14 +27,14 @@ C.Page {
                 variant: "ghost"
                 iconText: "📥"
                 text: "Registrar movimiento"
-                enabled: Security.unlocked
-                onClicked: movementDialog.openFor("entrada")
+                onClicked: window.requireUnlock(
+                    function () { movementDialog.openFor("entrada") })
             }
             AppButton {
                 iconText: "＋"
                 text: "Nuevo insumo"
-                enabled: Security.unlocked
-                onClicked: ingredientDialog.openFor(null)
+                onClicked: window.requireUnlock(
+                    function () { ingredientDialog.openFor(null) })
             }
         }
 

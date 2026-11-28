@@ -447,8 +447,7 @@ class PosController(_Base):
             from app.printing.ticket_builder import build_ticket_text
 
             text = build_ticket_text(sale, items, self.ctx.settings)
-            self.ctx.printer.print_sale_ticket(text, resolve_logo_path(
-                self.ctx.settings))
+            self.ctx.printer.print_sale_ticket(text)
         except Exception:
             # La impresión nunca debe romper el flujo de cobro
             pass
@@ -489,8 +488,7 @@ class PosController(_Base):
             from app.printing.ticket_builder import build_ticket_text
 
             text = build_ticket_text(sale, items, self.ctx.settings)
-            ok, message = self.ctx.printer.print_sale_ticket(
-                text, resolve_logo_path(self.ctx.settings))
+            ok, message = self.ctx.printer.print_sale_ticket(text)
             return _ok(ok=ok, message=message)
         except Exception as exc:
             return _fail(exc)
@@ -912,7 +910,7 @@ class InventoryController(_Base):
             lines += ["-" * 32, f"Renglones: {len(items)}",
                       f"Estimado: ${total:,.2f}", "", ""]
             text = "\n".join(lines)
-            ok, message = self.ctx.printer.print_sale_ticket(text, None)
+            ok, message = self.ctx.printer.print_sale_ticket(text)
             return _ok(ok=ok, message=message)
         except Exception as exc:
             return _fail(exc)
@@ -1122,8 +1120,7 @@ class SettingsController(_Base):
     def test_print(self) -> dict:
         try:
             text = build_test_ticket_text(self.ctx.settings)
-            ok, message = self.ctx.printer.print_sale_ticket(
-                text, resolve_logo_path(self.ctx.settings))
+            ok, message = self.ctx.printer.print_sale_ticket(text)
             return _ok(ok=ok, message=message)
         except Exception as exc:
             return _fail(exc)
@@ -1168,11 +1165,15 @@ class SecurityController(_Base):
 
     @Slot(str, str, result="QVariantMap")
     def configure(self, password: str, confirm: str) -> dict:
-        try:
-            self.ctx.security.configure(password, confirm)
-            return _ok(message="Clave maestra creada.")
-        except Exception as exc:
-            return _fail(exc)
+        return self.guarded(lambda: self._configure(password, confirm))
+
+    def _configure(self, password: str, confirm: str) -> dict:
+        self.ctx.security.configure(password, confirm)
+        # Quien acaba de crear la clave acaba de demostrarla: la sesión
+        # inicia DESBLOQUEADA (antes quedaba bloqueada y todos los botones
+        # de catálogo/almacén seguían muertos tras el primer uso).
+        self.ctx.security.unlock(password)
+        return {"message": "Clave maestra creada. Modo edición activado."}
 
     @Slot(str, result="QVariantMap")
     def unlock(self, password: str) -> dict:
@@ -1285,6 +1286,91 @@ class UiBridge(_Base):
 
     toast = Signal(str, str, str)      # title, message, kind
     languageChanged = Signal()
+    businessNameChanged = Signal()
+    logoUrlChanged = Signal()
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(ctx, parent)
+        try:
+            ctx.bus.settingsChanged.connect(self._refresh_branding)
+        except Exception:
+            pass
+
+    def _refresh_branding(self) -> None:
+        self.businessNameChanged.emit()
+        self.logoUrlChanged.emit()
+
+    # --- Branding (logo y nombre en la barra principal) -----------------
+
+    @Property(str, notify=businessNameChanged)
+    def businessName(self) -> str:
+        try:
+            return str(self.ctx.settings.get("restaurant.name", "") or "")
+        except Exception:
+            return ""
+
+    @Property(str, notify=logoUrlChanged)
+    def logoUrl(self) -> str:
+        """Logo mostrado en la barra principal: personalizado o el de fábrica."""
+        from app.core.paths import logo_asset_path, resolve_portable
+
+        try:
+            stored = str(self.ctx.settings.get("restaurant.logo_path", "") or "")
+            if stored:
+                resolved = resolve_portable(stored)
+                if resolved.exists():
+                    return "file:///" + str(resolved).replace("\\", "/").lstrip("/")
+        except Exception:
+            pass
+        try:
+            asset = logo_asset_path()
+            if asset.exists():
+                return "file:///" + str(asset).replace("\\", "/").lstrip("/")
+        except Exception:
+            pass
+        return ""
+
+    @Slot(str, result="QVariantMap")
+    def set_logo(self, source: str) -> dict:
+        """Elige el logo del negocio (ruta local o file:// de un FileDialog)."""
+        return self.guarded(lambda: self._set_logo(source))
+
+    def _set_logo(self, source: str) -> dict:
+        import shutil
+        from pathlib import Path
+
+        from PySide6.QtCore import QUrl
+
+        from app.core.paths import images_dir, resolve_portable
+
+        src = str(source or "")
+        if src.startswith("file:"):
+            src = QUrl(src).toLocalFile()
+        path = Path(src)
+        if not path.is_absolute():
+            path = resolve_portable(src)
+        if not path.exists():
+            return {"ok": False, "message": f"No existe el archivo {src}"}
+        if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".bmp",
+                                       ".webp", ".ico"}:
+            return {"ok": False,
+                    "message": "Formato no soportado (usa PNG, JPG, BMP, WEBP o ICO)."}
+        images_dir().mkdir(parents=True, exist_ok=True)
+        dest = images_dir() / f"logo_negocio{path.suffix.lower()}"
+        shutil.copyfile(path, dest)
+        self.ctx.settings.set("restaurant.logo_path", str(dest))
+        self._refresh_branding()
+        return {"ok": True, "message": f"Logo actualizado ({dest.name})."}
+
+    @Slot(result="QVariantMap")
+    def clear_logo(self) -> dict:
+        """Quita el logo personalizado (vuelve al logo de fábrica)."""
+        return self.guarded(self._clear_logo)
+
+    def _clear_logo(self) -> dict:
+        self.ctx.settings.set("restaurant.logo_path", "")
+        self._refresh_branding()
+        return {"ok": True, "message": "Logo restablecido al de fábrica."}
 
     @Slot(result=str)
     def app_name(self) -> str:
@@ -1350,6 +1436,9 @@ class Bridge(_Base):
         self.settings = SettingsController(ctx, self)
         self.security = SecurityController(ctx, self)
         self.alerts = AlertsController(ctx, self)
+        # El branding (nombre/logo en la barra principal) se refresca con
+        # cualquier cambio de ajustes hecho desde QML.
+        self.settings.settingsChanged.connect(self.bridge._refresh_branding)
         self._all = [
             self.bridge, self.theme, self.pos, self.catalog, self.inventory,
             self.stats, self.settings, self.security, self.alerts,

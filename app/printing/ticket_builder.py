@@ -108,13 +108,14 @@ def build_ticket_text(
 
     lines: list[str] = []
 
-    # --- Encabezado: datos del restaurante ---
-    for raw in (restaurant, settings.get("restaurant.slogan", "")):
-        for ln in _wrap(str(raw or ""), width):
-            lines.append(_center(ln, width))
-    for field_name in ("phone", "address", "tax_id", "social"):
-        value = settings.get(f"restaurant.{field_name}", "")
-        for ln in _wrap(str(value or ""), width):
+    # --- Encabezado: SOLO el nombre del negocio (estilo ABCell Pro) ---
+    # Sin eslogan/RFC/redes ni logo gráfico: ese contenido extra satura
+    # a las impresoras térmicas y alarga el ticket innecesariamente.
+    for ln in _wrap(str(restaurant or "Restaurante Pro"), width):
+        lines.append(_center(ln.upper(), width))
+    phone = str(settings.get("restaurant.phone", "") or "")
+    if phone:
+        for ln in _wrap(f"Tel: {phone}", width):
             lines.append(_center(ln, width))
 
     lines.append(SEP_MAIN * width)

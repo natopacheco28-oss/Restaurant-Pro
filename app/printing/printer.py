@@ -354,7 +354,7 @@ class PrinterManager:
     def print_sale_ticket(
         self,
         ticket_text: str,
-        logo_path: Optional[str] = None,
+        logo_path: Optional[str] = None,  # ignorado: el ticket NO lleva logo
     ) -> tuple[bool, str]:
         """Imprime el ticket DIRECTO, sin abrir ventanas de Windows.
 
@@ -411,18 +411,15 @@ class PrinterManager:
                 return True, (f"Ticket enviado a «{printer_name}»"
                               + (f" (formato {paper_format})." if paper_format else "."))
             except RuntimeError as exc:
+                # Sin fallback gráfico: los trabajos gráficos (QPrinter) saturan
+                # a las impresoras térmicas. Solo texto ESC/POS directo.
                 log.error("Impresión RAW falló en «%s»: %s", printer_name, exc)
-                # Fallback silencioso a la ruta gráfica de Qt
-                try:
-                    print_text_qt(ticket_text, printer_name=printer_name)
-                    return True, f"Impreso por QPrinter en «{printer_name}»."
-                except Exception as qt_exc:
-                    log.error("Fallback QPrinter también falló: %s", qt_exc)
-                    return False, (
-                        f"No se pudo imprimir en «{printer_name}».\n"
-                        f"RAW/ESC-POS: {exc}\nQPrinter: {qt_exc}\n\n"
-                        "Revisa que la impresora esté encendida, con papel "
-                        "y sin errores en Windows.")
+                return False, (
+                    f"No se pudo imprimir en «{printer_name}» (RAW/ESC-POS).\n"
+                    f"Detalle: {exc}\n\n"
+                    "Verifica que la impresora esté encendida, con papel, "
+                    "sin trabajos atascados y configurada como impresora "
+                    "predeterminada de Windows.")
 
         # Ruta Qt (Linux, macOS o impresoras sin soporte RAW) — sin ventanas
         try:
@@ -436,13 +433,19 @@ class PrinterManager:
 
     def _build_escpos(self, ticket_text: str, logo_path: Optional[str],
                       width_chars: int) -> bytes:
+        """Bytes ESC/POS del ticket — SOLO TEXTO (estilo ABCell Pro).
+
+        El logo rasterizado (GS v 0) satura a las impresoras térmicas
+        económicas: el ticket imprime el NOMBRE DEL NEGOCIO y los datos,
+        sin imágenes gráficas.
+        """
         from app.printing.escpos import build_escpos
 
         return build_escpos(
             ticket_text,
             logo_path=logo_path,
             width_chars=width_chars,
-            show_logo=bool(self.settings.get("ticket.show_logo", True)),
+            show_logo=False,
             auto_cut=bool(self.settings.get("ticket.auto_cut", True)),
             open_drawer=bool(self.settings.get("ticket.open_drawer", False)),
         )

@@ -63,6 +63,17 @@ def main() -> int:
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
 
+    # Icono propio en la barra de tareas de Windows: sin AppUserModelID,
+    # Windows agrupa/identifica mal la ventana (icono genérico o sin icono).
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "RestaurantePro.App.1")
+        except Exception:
+            pass
+
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
 
@@ -89,7 +100,9 @@ def main() -> int:
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(f"{APP_NAME} — {APP_DESCRIPTION}")
     app.setApplicationVersion(APP_VERSION)
-    app.setWindowIcon(QIcon(str(icon_asset_path())))
+    # El icono debe quedar también en la VENTANA (barra de tareas / Alt+Tab)
+    window_icon = QIcon(str(icon_asset_path()))
+    app.setWindowIcon(window_icon)
 
     setup_logging()
     from app.application import log  # noqa: E402
@@ -142,6 +155,12 @@ def main() -> int:
 
     # El puente debe sobrevivir al final de main() (evita GC)
     app._bridge = bridge  # type: ignore[attr-defined]
+
+    # Icono en la ventana QML también (por si el tema no hereda el del app)
+    try:
+        engine.rootObjects()[0].setIcon(window_icon)
+    except Exception:
+        pass
 
     if SMOKE_OUT:
         out = Path(SMOKE_OUT)
