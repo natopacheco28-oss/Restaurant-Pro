@@ -57,7 +57,7 @@ C.Page {
             spacing: 4
             Repeater {
                 model: ["Restaurante", "Ticket", "Almacén", "Seguridad",
-                        "Respaldos", "Acerca de"]
+                        "Cocina / Red", "Respaldos", "Acerca de"]
                 delegate: AppButton {
                     variant: page.innerTab === index ? "primary" : "subtle"
                     text: modelData
@@ -412,6 +412,113 @@ C.Page {
                             enabled: Security.unlocked
                             onClicked: changePwDialog.open()
                         }
+                    }
+                }
+            }
+
+            // ============ COCINA / RED (comandas de meseros) ============
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                title: "Cocina / Red — comandas de meseros"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 12
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Los meseros (APK Android, en desarrollo) envían " +
+                              "sus comandas por la red WiFi a este PC y aparecen " +
+                              "en la página Cocina."
+                        font.pixelSize: 12
+                        color: T.textSec
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        spacing: 10
+                        Text { text: "Servidor de comandas:"
+                               font.pixelSize: 13; color: T.text }
+                        AppButton {
+                            id: netToggle
+                            property bool on: Comandas.networkCfg.running
+                            text: on ? "ACTIVO — detener" : "APAGADO — activar"
+                            variant: on ? "primary" : "subtle"
+                            onClicked: {
+                                SettingsCtl.set("comandas.enabled", !on)
+                                var r = Comandas.restart_server()
+                                Bridge.notify("Cocina / Red", r.message || "",
+                                              r.ok ? "success" : "error")
+                            }
+                        }
+                        Text {
+                            text: "Pendientes ahora: " + Comandas.pendingCount
+                            font.pixelSize: 12; color: T.textSec
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 10
+                        Text { text: "Puerto:"
+                               font.pixelSize: 13; color: T.text }
+                        Field {
+                            id: portField
+                            Layout.preferredWidth: 100
+                            text: String(Comandas.networkCfg.port)
+                            validator: IntValidator { bottom: 1024; top: 65535 }
+                            onEditingFinished: {
+                                SettingsCtl.set("comandas.port",
+                                                parseInt(text || "5510"))
+                                Comandas.restart_server()
+                            }
+                        }
+                        Text { text: "IP de este PC (para la APK):"
+                               font.pixelSize: 13; color: T.text }
+                        Text {
+                            text: Comandas.networkCfg.ip
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            color: T.accent
+                        }
+                    }
+
+                    RowLayout {
+                        spacing: 10
+                        Text { text: "PIN de seguridad (opcional):"
+                               font.pixelSize: 13; color: T.text }
+                        Field {
+                            id: tokenField
+                            Layout.preferredWidth: 220
+                            text: Comandas.networkCfg.token
+                            onEditingFinished: {
+                                SettingsCtl.set("comandas.token", text.trim())
+                                Comandas.restart_server()
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Si defines un PIN, la APK debe enviarlo en " +
+                                  "cada petición (\"token\")."
+                            font.pixelSize: 11; color: T.textSec
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Protocolo para la APK (JSON una línea por petición, " +
+                              "puerto configurable):\n" +
+                              "{\"action\": \"ping\"}\n" +
+                              "{\"action\": \"menu\"}\n" +
+                              "{\"action\": \"new_comanda\", \"waiter\": \"Juan\", " +
+                              "\"table\": \"Mesa 5\", \"items\": [{\"name\": " +
+                              "\"Tacos\", \"qty\": 2, \"note\": \"sin cebolla\"}]}\n" +
+                              "{\"action\": \"comandas\", \"status\": " +
+                              "\"pendiente\"}"
+                        font.pixelSize: 11
+                        font.family: "Consolas"
+                        color: T.textSec
+                        wrapMode: Text.WordWrap
                     }
                 }
             }

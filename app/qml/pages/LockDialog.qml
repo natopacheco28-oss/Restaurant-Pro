@@ -50,6 +50,7 @@ C.Dialog {
             Text { text: "Clave maestra"; font.pixelSize: 12; color: T.textSec }
             Field {
                 id: pwInput
+                objectName: "lockPw"
                 Layout.fillWidth: true
                 echoMode: TextInput.Password
                 onAccepted: dialog.tryUnlock()
@@ -62,6 +63,7 @@ C.Dialog {
             Text { text: "Confirmar clave"; font.pixelSize: 12; color: T.textSec }
             Field {
                 id: confirmInput
+                objectName: "lockConfirm"
                 Layout.fillWidth: true
                 echoMode: TextInput.Password
                 onAccepted: dialog.tryUnlock()

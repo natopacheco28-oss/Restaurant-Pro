@@ -22,14 +22,12 @@ C.Page {
                 variant: "ghost"
                 iconText: "🏷"
                 text: "Nueva categoría"
-                onClicked: window.requireUnlock(
-                    function () { categoryDialog.openFor(null) })
+                onClicked: window.requireUnlock("nuevaCategoria")
             }
             AppButton {
                 iconText: "＋"
                 text: "Nuevo producto"
-                onClicked: window.requireUnlock(
-                    function () { productDialog.openFor(null) })
+                onClicked: window.requireUnlock("nuevoProducto")
             }
         }
 
@@ -169,6 +167,16 @@ C.Page {
 
     ProductDialog { id: productDialog }
     CategoryDialog { id: categoryDialog }
+
+    Connections {
+        target: window
+        function onUnlockCompleted(action) {
+            if (action === "nuevaCategoria")
+                categoryDialog.openFor(null)
+            else if (action === "nuevoProducto")
+                productDialog.openFor(null)
+        }
+    }
 
     ConfirmDialog {
         id: deleteCatDialog

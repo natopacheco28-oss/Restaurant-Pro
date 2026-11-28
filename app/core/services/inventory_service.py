@@ -169,8 +169,12 @@ class InventoryService:
     # Insumos
     # ==================================================================
 
-    def list_ingredients(self, search: str = "") -> list[dict]:
-        """Insumos con `is_low` (stock bajo) y `estado` (normal/bajo/agotado)."""
+    def list_ingredients(self, search: str = "",
+                         itype: str = "") -> list[dict]:
+        """Insumos con `is_low` (stock bajo) y `estado` (normal/bajo/agotado).
+
+        `itype`: filtro por tipo/categoría de insumo ("" = todos).
+        """
         sql = """
             SELECT *,
                    (stock <= min_stock AND min_stock > 0) AS is_low,
@@ -181,12 +185,29 @@ class InventoryService:
                    END AS estado
               FROM ingredients
         """
-        params: tuple = ()
+        clauses: list[str] = []
+        params: list = []
         if search:
-            sql += " WHERE name LIKE ? OR supplier LIKE ?"
-            params = (f"%{search}%", f"%{search}%")
+            clauses.append("(name LIKE ? OR supplier LIKE ? OR itype LIKE ?)")
+            params += [f"%{search}%", f"%{search}%", f"%{search}%"]
+        if itype:
+            clauses.append("itype = ?")
+            params.append(itype)
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY name COLLATE NOCASE"
-        return self.db.query(sql, params)
+        return self.db.query(sql, tuple(params))
+
+    def ingredient_types(self) -> list[str]:
+        """Tipos/categorías de insumo existentes (sin duplicados)."""
+        rows = self.db.query(
+            """
+            SELECT DISTINCT itype FROM ingredients
+             WHERE itype != ''
+             ORDER BY itype COLLATE NOCASE
+            """
+        )
+        return [str(r["itype"]) for r in rows]
 
     def get_ingredient(self, ingredient_id: int) -> Optional[dict]:
         """Fila del insumo con `estado` e `is_low` calculados (como la lista)."""
@@ -212,6 +233,7 @@ class InventoryService:
         ideal_stock: float = 0.0,
         warning_days: int = 0,
         supplier: str = "",
+        itype: str = "",
     ) -> int:
         name = self._clean_name(name)
         self._ensure_not_duplicated(name)
@@ -221,12 +243,12 @@ class InventoryService:
             """
             INSERT INTO ingredients
                 (name, unit, stock, min_stock, cost, ideal_stock, warning_days,
-                 supplier)
-            VALUES (?, ?, 0, ?, ?, ?, ?, ?)
+                 supplier, itype)
+            VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)
             """,
             (name, unit or "pza", round(min_stock, 3),
              round(cost, 4), round(ideal_stock, 3), int(warning_days or 0),
-             (supplier or "").strip()),
+             (supplier or "").strip(), (itype or "").strip()),
         )
         if stock > 0:
             # El stock inicial se registra como entrada (con lote) para
@@ -251,6 +273,7 @@ class InventoryService:
         ideal_stock: Optional[float] = None,
         warning_days: Optional[int] = None,
         supplier: Optional[str] = None,
+        itype: Optional[str] = None,
     ) -> None:
         """Edita datos del insumo. El stock se modifica SOLO con movimientos."""
         name = self._clean_name(name)
@@ -270,18 +293,20 @@ class InventoryService:
             warning_days = int(current["warning_days"] or 0)
         if supplier is None:
             supplier = current["supplier"] or ""
+        if itype is None:
+            itype = current.get("itype") or ""
 
         self.db.execute(
             """
             UPDATE ingredients
                SET name = ?, unit = ?, min_stock = ?, cost = ?, ideal_stock = ?,
-                   warning_days = ?, supplier = ?,
+                   warning_days = ?, supplier = ?, itype = ?,
                    updated_at = datetime('now', 'localtime')
              WHERE id = ?
             """,
             (name, unit or "pza", round(min_stock, 3), round(cost, 4),
              round(float(ideal_stock), 3), int(warning_days or 0),
-             (supplier or "").strip(), ingredient_id),
+             (supplier or "").strip(), (itype or "").strip(), ingredient_id),
         )
         self.bus.ingredientsChanged.emit()
 

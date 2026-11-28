@@ -122,8 +122,9 @@ class SaleItemsModel(TableModel):
 class IngredientsModel(TableModel):
     def __init__(self, parent=None):
         super().__init__(
-            ["id", "name", "unit", "stock", "min_stock", "ideal_stock",
-             "cost", "supplier", "warning_days", "estado", "is_low"], parent)
+            ["id", "name", "unit", "itype", "stock", "min_stock",
+             "ideal_stock", "cost", "supplier", "warning_days", "estado",
+             "is_low"], parent)
 
 
 class MovementsModel(TableModel):
@@ -165,6 +166,15 @@ class AlertsModel(TableModel):
     def __init__(self, parent=None):
         super().__init__(
             ["key", "kind", "title", "content", "ingredient_id", "severity"],
+            parent)
+
+
+class ComandasModel(TableModel):
+    def __init__(self, parent=None):
+        super().__init__(
+            ["id", "folio", "waiter", "table_name", "note", "items",
+             "items_text", "status", "status_label", "device",
+             "created_at", "updated_at"],
             parent)
 
 

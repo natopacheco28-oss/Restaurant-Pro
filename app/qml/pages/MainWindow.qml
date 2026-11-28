@@ -24,12 +24,19 @@ C.ApplicationWindow {
     function go(page) { currentPage = page; }
 
     property string userName: "Gerente"
-    property var pendingUnlockAction: null
+    property string pendingUnlockAction: ""
 
-    /* Pide desbloqueo y ejecuta `action` al conseguirlo (botones de
-       Almacén/Catálogo: el botón SIEMPRE responde, nunca queda muerto). */
+    /* Acción completada tras desbloquear (los botones de Almacén/Catálogo
+       SIEMPRE responden). Se usa una CLAVE de acción ("nuevoInsumo", …)
+       porque los closures JS guardados en property var de otro objeto
+       pierden su scope y lanzan ReferenceError al invocarse. */
+    signal unlockCompleted(string action)
+
     function requireUnlock(action) {
-        if (Security.unlocked) { action(); return }
+        if (Security.unlocked) {
+            window.unlockCompleted(action)
+            return
+        }
         pendingUnlockAction = action
         lockDialog.open()
     }
@@ -194,7 +201,7 @@ C.ApplicationWindow {
         C.MenuItem { text: "Imprimir ticket de prueba"; enabled: Security.unlocked
                      onTriggered: window.testPrint() }
         C.MenuItem { text: "Historial de respaldos"; enabled: Security.unlocked
-                     onTriggered: window.go(5) }
+                     onTriggered: window.go(6) }
     }
     C.Menu {
         id: userMenu
@@ -238,6 +245,7 @@ C.ApplicationWindow {
                         ListElement { glyph: "📦"; label: "Almacén" }
                         ListElement { glyph: "🧾"; label: "Compras" }
                         ListElement { glyph: "📊"; label: "Estadísticas" }
+                        ListElement { glyph: "🍳"; label: "Cocina" }
                         ListElement { glyph: "⚙"; label: "Ajustes" }
                     }
                     delegate: Item {
@@ -292,6 +300,7 @@ C.ApplicationWindow {
             InventoryPage { id: inventoryPage }
             ShoppingPage { id: shoppingPage }
             StatsPage { id: statsPage }
+            KitchenPage { id: kitchenPage }
             SettingsPage { id: settingsPage }
         }
     }
@@ -309,10 +318,10 @@ C.ApplicationWindow {
     LockDialog {
         id: lockDialog
         onClosed: {
-            if (Security.unlocked && window.pendingUnlockAction) {
-                var fn = window.pendingUnlockAction
-                window.pendingUnlockAction = null
-                fn()
+            if (Security.unlocked && window.pendingUnlockAction.length > 0) {
+                var action = window.pendingUnlockAction
+                window.pendingUnlockAction = ""
+                window.unlockCompleted(action)
             }
         }
     }
@@ -354,4 +363,5 @@ C.ApplicationWindow {
     Shortcut { sequence: "Ctrl+4"; onActivated: window.go(3) }
     Shortcut { sequence: "Ctrl+5"; onActivated: window.go(4) }
     Shortcut { sequence: "Ctrl+6"; onActivated: window.go(5) }
+    Shortcut { sequence: "Ctrl+7"; onActivated: window.go(6) }
 }

@@ -26,6 +26,8 @@ class AppContext:
     alerts: Optional[object] = None
     sales: Optional[object] = None
     stats: Optional[object] = None
+    comandas: Optional[object] = None
+    comanda_server: Optional[object] = None
 
 
 # Instancia global (rellenada por app.application.init_context)
@@ -34,7 +36,7 @@ ctx = AppContext()
 
 def init_context(settings, db, bus, security, backup, printer,
                  catalog, inventory, shopping, alerts,
-                 sales, stats) -> AppContext:
+                 sales, stats, comandas=None) -> AppContext:
     """Registra los servicios en el contexto global."""
     ctx.settings = settings
     ctx.db = db
@@ -48,4 +50,5 @@ def init_context(settings, db, bus, security, backup, printer,
     ctx.alerts = alerts
     ctx.sales = sales
     ctx.stats = stats
+    ctx.comandas = comandas
     return ctx

@@ -27,14 +27,12 @@ C.Page {
                 variant: "ghost"
                 iconText: "📥"
                 text: "Registrar movimiento"
-                onClicked: window.requireUnlock(
-                    function () { movementDialog.openFor("entrada") })
+                onClicked: window.requireUnlock("registrarMovimiento")
             }
             AppButton {
                 iconText: "＋"
                 text: "Nuevo insumo"
-                onClicked: window.requireUnlock(
-                    function () { ingredientDialog.openFor(null) })
+                onClicked: window.requireUnlock("nuevoInsumo")
             }
         }
 
@@ -100,11 +98,30 @@ C.Page {
                         Layout.fillWidth: true
                         Field {
                             id: ingSearch
-                            Layout.preferredWidth: 260
-                            placeholderOverride: "Buscar insumo o proveedor…"
+                            Layout.preferredWidth: 240
+                            placeholderOverride: "Buscar insumo, tipo o proveedor…"
                             onTextChanged: ingTimer.restart()
                         }
                         Timer { id: ingTimer; interval: 220; onTriggered: Inventory.set_search(ingSearch.text) }
+                        Text { text: "Tipo:"; font.pixelSize: 12; color: T.textSec }
+                        Combo {
+                            id: typeFilter
+                            Layout.preferredWidth: 170
+                            model: ["Todos"].concat(Inventory.type_options())
+                            onActivated: function (idx) {
+                                Inventory.set_type_filter(
+                                    idx === 0 ? "" : Inventory.type_options()[idx - 1])
+                            }
+                            Connections {
+                                target: Inventory
+                                function onDataChanged() {
+                                    var opts = ["Todos"].concat(Inventory.type_options())
+                                    if (typeFilter.model.length !== opts.length
+                                        || typeFilter.currentIndex >= opts.length)
+                                        typeFilter.model = opts
+                                }
+                            }
+                        }
                     }
 
                     DataTable {
@@ -112,12 +129,13 @@ C.Page {
                         Layout.fillHeight: true
                         model: Inventory.ingredients
                         columns: [
-                            { title: "Insumo", role: "name", w: 2.4 },
-                            { title: "Stock", role: "stock", w: 1.1, fmt: "qty", align: "right" },
-                            { title: "Unidad", role: "unit", w: 0.9 },
-                            { title: "Mínimo", role: "min_stock", w: 1.0, fmt: "qty", align: "right" },
-                            { title: "Costo", role: "cost", w: 1.1, fmt: "money", align: "right" },
-                            { title: "Proveedor", role: "supplier", w: 1.6 },
+                            { title: "Insumo", role: "name", w: 2.2 },
+                            { title: "Tipo", role: "itype", w: 1.3, type: "badge", align: "center" },
+                            { title: "Stock", role: "stock", w: 1.0, fmt: "qty", align: "right" },
+                            { title: "Unidad", role: "unit", w: 0.8 },
+                            { title: "Mínimo", role: "min_stock", w: 0.9, fmt: "qty", align: "right" },
+                            { title: "Costo", role: "cost", w: 1.0, fmt: "money", align: "right" },
+                            { title: "Proveedor", role: "supplier", w: 1.4 },
                             { title: "Estado", role: "estado", w: 1.2, type: "badge", align: "center" },
                             { title: "", role: "id", w: 1.1, type: "actions" }
                         ]
@@ -267,6 +285,16 @@ C.Page {
     }
 
     IngredientDialog { id: ingredientDialog }
+
+    Connections {
+        target: window
+        function onUnlockCompleted(action) {
+            if (action === "nuevoInsumo")
+                ingredientDialog.openFor(null)
+            else if (action === "registrarMovimiento")
+                movementDialog.openFor("entrada")
+        }
+    }
     MovementDialog { id: movementDialog }
 
     ConfirmDialog {
