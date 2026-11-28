@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls as C
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import "../components"
 
@@ -91,6 +92,7 @@ C.Page {
                         spacing: 8
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             spacing: 4
                             Text { text: "Nombre"; font.pixelSize: 12; color: T.textSec }
                             Field { id: nameField; Layout.fillWidth: true
@@ -98,6 +100,7 @@ C.Page {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             spacing: 4
                             Text { text: "Eslogan"; font.pixelSize: 12; color: T.textSec }
                             Field { id: sloganField; Layout.fillWidth: true
@@ -117,6 +120,7 @@ C.Page {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             spacing: 4
                             Text { text: "Dirección"; font.pixelSize: 12; color: T.textSec }
                             Field { id: addressField; Layout.fillWidth: true
@@ -136,16 +140,70 @@ C.Page {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             spacing: 4
                             Text { text: "Redes sociales"; font.pixelSize: 12; color: T.textSec }
                             Field { id: socialField; Layout.fillWidth: true
                                     onEditingFinished: SettingsCtl.set("restaurant.social", text) }
                         }
                     }
+                    // ---------- logo del negocio ----------
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 14
+
+                        Rectangle {
+                            width: 72; height: 72; radius: 8
+                            color: T.fieldBg
+                            border.width: 1
+                            border.color: T.border
+                            Image {
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                source: Bridge.logoUrl
+                                fillMode: Image.PreserveAspectFit
+                                mipmap: true
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignTop
+                            spacing: 6
+                            Text {
+                                text: "Logo del negocio"
+                                font.pixelSize: 12; color: T.textSec
+                            }
+                            RowLayout {
+                                spacing: 8
+                                AppButton {
+                                    variant: "ghost"
+                                    iconText: "🖼"
+                                    text: "Elegir logo…"
+                                    onClicked: logoFileDialog.open()
+                                }
+                                AppButton {
+                                    variant: "ghost"
+                                    iconText: "✕"
+                                    text: "Quitar logo"
+                                    enabled: Bridge.logoUrl.length > 0
+                                    onClicked: SettingsCtl.clear_logo()
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Se muestra en la barra principal junto al " +
+                                      "nombre del negocio. El ticket se imprime " +
+                                      "SOLO con el nombre y los datos (sin logo)."
+                                font.pixelSize: 11
+                                color: T.textSec
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
                     Text {
                         Layout.fillWidth: true
-                        text: "Los cambios se guardan al salir del campo. El logo " +
-                              "personalizado se elige en el menú oculto (Ctrl+P)."
+                        text: "Los cambios se guardan al salir del campo."
                         font.pixelSize: 11
                         color: T.textSec
                         wrapMode: Text.WordWrap
@@ -439,5 +497,10 @@ C.Page {
             var r = SettingsCtl.restore_backup(targetPath)
             Bridge.notify("Respaldos", r.message || "", r.ok ? "success" : "error")
         }
+    }
+    FileDialog {
+        id: logoFileDialog
+        nameFilters: ["Imágenes (*.png *.jpg *.jpeg *.bmp *.webp *.ico)"]
+        onAccepted: SettingsCtl.set_logo(selectedFile.toString())
     }
 }

@@ -33,7 +33,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "width_chars": 48,       # 32 → papel 58 mm · 48 → papel 80 mm
         "printer_name": "",      # impresora instalada de Windows
         "print_method": "auto",  # auto | raw (ESC/POS) | qprinter
-        "show_logo": True,
+        "show_logo": False,
         "auto_cut": True,        # corte de papel
         "open_drawer": False,    # apertura de cajón monetario
         "auto_print": True,      # imprimir ticket automáticamente al cobrar

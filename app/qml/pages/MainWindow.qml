@@ -24,6 +24,15 @@ C.ApplicationWindow {
     function go(page) { currentPage = page; }
 
     property string userName: "Gerente"
+    property var pendingUnlockAction: null
+
+    /* Pide desbloqueo y ejecuta `action` al conseguirlo (botones de
+       Almacén/Catálogo: el botón SIEMPRE responde, nunca queda muerto). */
+    function requireUnlock(action) {
+        if (Security.unlocked) { action(); return }
+        pendingUnlockAction = action
+        lockDialog.open()
+    }
 
     // ---------- búsqueda global (topbar → POS) ----------
     property string globalSearch: ""
@@ -52,19 +61,39 @@ C.ApplicationWindow {
                 glyphColor: T.topbarText
                 onClicked: mainMenu.popup()
             }
-            IconButton {
-                glyph: "🔍"
-                tip: "Buscar producto (F1)"
-                glyphColor: T.topbarText
-                onClicked: { window.go(0); searchField.forceActiveFocus(); }
+            Item {
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                Image {
+                    anchors.fill: parent
+                    source: Bridge.logoUrl
+                    fillMode: Image.PreserveAspectFit
+                    mipmap: true
+                    visible: Bridge.logoUrl.length > 0 && status === Image.Ready
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: "🔍"
+                    font.pixelSize: 15
+                    color: T.topbarText
+                    visible: Bridge.logoUrl.length === 0
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { window.go(0); searchField.forceActiveFocus(); }
+                }
             }
 
             Text {
-                text: "Restaurant Pro"
+                text: Bridge.businessName.length > 0
+                      ? Bridge.businessName : "Restaurant Pro"
                 font.pixelSize: 16
                 font.weight: Font.DemiBold
                 color: T.topbarText
                 Layout.leftMargin: 4
+                Layout.maximumWidth: 420
+                elide: Text.ElideRight
             }
 
             Rectangle {
@@ -277,7 +306,16 @@ C.ApplicationWindow {
     // ---------- diálogos globales ----------
     CashDialog { id: cashDialog }
     ComandaDialog { id: comandaDialog }
-    LockDialog { id: lockDialog }
+    LockDialog {
+        id: lockDialog
+        onClosed: {
+            if (Security.unlocked && window.pendingUnlockAction) {
+                var fn = window.pendingUnlockAction
+                window.pendingUnlockAction = null
+                fn()
+            }
+        }
+    }
     ChangePasswordDialog { id: changePwDialog }
 
     // ---------- toasts ----------

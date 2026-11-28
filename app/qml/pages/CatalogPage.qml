@@ -22,14 +22,14 @@ C.Page {
                 variant: "ghost"
                 iconText: "🏷"
                 text: "Nueva categoría"
-                enabled: Security.unlocked
-                onClicked: categoryDialog.openFor(null)
+                onClicked: window.requireUnlock(
+                    function () { categoryDialog.openFor(null) })
             }
             AppButton {
                 iconText: "＋"
                 text: "Nuevo producto"
-                enabled: Security.unlocked
-                onClicked: productDialog.openFor(null)
+                onClicked: window.requireUnlock(
+                    function () { productDialog.openFor(null) })
             }
         }
 
