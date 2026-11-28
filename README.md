@@ -73,7 +73,7 @@ sobre **SQLite**.
 - **Almacén**: tarjetas de valor del inventario, stock bajo, por caducar,
   merma del periodo y valor inmovilizado; gráficas de **merma por motivo**,
   **consumo por insumo** y **movimientos del kardex por día**.
-- Gráficas **QtCharts** con estilo Fluent y modo claro/oscuro automático.
+- Gráficas **QtCharts** con estilo claro profesional.
 - **Exportar a Excel** (multi-hoja) **o CSV**.
 
 ### 🔐 Seguridad — clave maestra
@@ -132,7 +132,9 @@ sobre **SQLite**.
 - **Inventario y alertas**: días de aviso de caducidad por defecto, días para
   considerar «sin movimiento», frecuencia de revisión de alertas, activar o
   desactivar cada tipo de notificación y notificaciones de Windows.
-- Tema **claro / oscuro / automático** y **color de acento**.
+- Tema **claro único** (profesional, azul corporativo #2563EB) — sin modo
+  oscuro. Se fuerza claro aunque Windows esté en modo oscuro. El **color de
+  acento** es configurable en Ajustes (por defecto el azul corporativo).
 - Datos y respaldos (carpeta configurable, respaldar/restaurar, abrir carpeta).
 
 ### 🖨️ Impresión de tickets

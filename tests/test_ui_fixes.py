@@ -90,7 +90,6 @@ def test_pos_reload_varias_veces_sin_error(qapp):
     qfw devuelve el WIDGET en takeAt, no un QLayoutItem."""
     from types import SimpleNamespace
 
-    from PySide6.QtWidgets import QWidget
 
     from qfluentwidgets import FlowLayout
 
@@ -318,3 +317,82 @@ def test_ningun_import_qt_en_modulo_equivocado():
                         f"{path.relative_to(PROJECT_ROOT)}: {alias.name} "
                         f"no existe en {node.module}")
     assert offenders == [], "\n".join(offenders)
+
+
+# ======================================================================
+# TEMA CLARO ÚNICO (azul corporativo) — fuente única de estilos
+# ======================================================================
+
+def test_palette_valores_exactos():
+    """La paleta corporativa es exactamente la definida."""
+    from app.ui.styles import theme as t
+
+    assert t.ACCENT == "#2563EB"
+    assert t.ACCENT_HOVER == "#1D4ED8"
+    assert t.ACCENT_PRESSED == "#1E40AF"
+    assert t.WINDOW_BG == "#F3F5F8"
+    assert t.SURFACE == "#FFFFFF"
+    assert t.BORDER == "#D5DBE3"
+    assert t.TOPBAR == "#1F3A5F"
+    assert t.TEXT == "#1F2937"
+    assert t.TEXT_SECONDARY == "#6B7280"
+    assert t.SUCCESS == "#16A34A"
+    assert t.DANGER == "#DC2626"
+    assert t.WARNING == "#D97706"
+    assert t.DISABLED_BG == "#E5E7EB"
+    assert t.DISABLED_TEXT == "#9CA3AF"
+    assert t.FONT_FAMILY == "Segoe UI"
+
+
+def test_no_queda_modo_oscuro_en_el_proyecto():
+    """Ni selector de tema, ni isDarkTheme, ni DARK en el código de la app."""
+    prohibidos = ("isDarkTheme", "ChartThemeDark", "Theme.DARK",
+                  "Theme.AUTO", '"dark"', "'dark'", "setThemeColor(\n")
+    offenders = []
+    for path in (PROJECT_ROOT / "app").rglob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        for token in prohibidos:
+            if token in source:
+                offenders.append(f"{path.name}: {token}")
+    assert offenders == [], "\n".join(offenders)
+
+
+def test_unico_archivo_de_colores():
+    """Los colores hex viven SOLO en theme.py / theme.qss / spinboxes.py."""
+    permitidos = {"theme.py", "theme.qss", "spinboxes.py"}
+    offenders = []
+    for path in (PROJECT_ROOT / "app").rglob("*.py"):
+        if path.name in permitidos:
+            continue
+        source = path.read_text(encoding="utf-8")
+        if re.search(r'"#[0-9a-fA-F]{6}"', source):
+            offenders.append(str(path.relative_to(PROJECT_ROOT)))
+    assert offenders == [], "\n".join(offenders)
+
+
+def test_theme_qss_existe_y_carga():
+    qss = PROJECT_ROOT / "app" / "ui" / "styles" / "theme.qss"
+    assert qss.exists()
+    contenido = qss.read_text(encoding="utf-8")
+    assert "#F3F5F8" in contenido
+    assert "#2563EB" in contenido or "37, 99, 235" in contenido
+
+
+def test_spinbox_usa_acento_corporativo(qapp):
+    from app.ui.components import AppDoubleSpinBox
+
+    spin = AppDoubleSpinBox()
+    assert "#2563EB" in spin.styleSheet()
+    assert "rgba(37, 99, 235" in spin.styleSheet()
+
+
+def test_apply_light_palette(qapp):
+    """apply_light_palette fija la QPalette clara (y Fusion si existe)."""
+    from PySide6.QtGui import QColor, QPalette
+
+    from app.ui.styles.theme import apply_light_palette
+
+    apply_light_palette(qapp)
+    palette = qapp.palette()
+    assert palette.color(QPalette.ColorRole.Window) == QColor("#F3F5F8")
+    assert palette.color(QPalette.ColorRole.Highlight) == QColor("#2563EB")

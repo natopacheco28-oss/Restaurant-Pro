@@ -40,6 +40,7 @@ from qfluentwidgets import (
 from app.core.services.sales_service import ORDER_TYPES, PAYMENT_METHODS
 from app.printing.ticket_builder import money
 from app.ui.common import currency_of
+from app.ui.styles.theme import DANGER, SUCCESS
 
 
 class CheckoutDialog(MessageBoxBase):
@@ -220,7 +221,7 @@ class CheckoutDialog(MessageBoxBase):
         if self._method_combo.currentData() == "efectivo":
             paid = self._paid_edit.value()
             change = paid - total
-            color = "#22a06b" if change >= 0 else "#d13438"
+            color = SUCCESS if change >= 0 else DANGER
             self._change_label.setText(
                 f"Cambio: {money(max(change, 0), currency)}"
                 if change >= 0

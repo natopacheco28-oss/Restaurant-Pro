@@ -42,6 +42,7 @@ from qfluentwidgets import (
 
 from app.core.paths import images_dir, portable_path
 from app.ui.common import currency_of, fi
+from app.ui.styles.theme import TEXT_SECONDARY
 
 
 class CategoryDialog(MessageBoxBase):
@@ -149,7 +150,7 @@ class ProductDialog(MessageBoxBase):
         self._image_label = QLabel()
         self._image_label.setFixedSize(72, 72)
         self._image_label.setStyleSheet(
-            "border: 1px dashed #98989d; border-radius: 8px;"
+            f"border: 1px dashed {TEXT_SECONDARY}; border-radius: 8px;"
             "background: transparent;")
 
         buttons_box = QVBoxLayout()

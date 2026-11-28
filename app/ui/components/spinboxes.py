@@ -27,7 +27,15 @@ from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDoubleSpinBox, QSpinBox
-from qfluentwidgets import isDarkTheme, qconfig
+
+from app.ui.styles.theme import (
+    ACCENT,
+    BORDER,
+    DISABLED_BG,
+    DISABLED_TEXT,
+    SURFACE,
+    TEXT,
+)
 
 # Espacio reservado a la derecha para los botones nativos ▲/▼ + padding
 BUTTON_AREA_PX = 46
@@ -44,8 +52,6 @@ MIN_HEIGHT_PX = 33
 # Aproximación del ancho de un carácter numérico en la fuente de la app
 CHAR_WIDTH_PX = 9
 
-ACCENT_FALLBACK = "#ff7a1a"
-
 _QSS = """
 QAbstractSpinBox {{
     background: {background};
@@ -56,6 +62,11 @@ QAbstractSpinBox {{
     min-height: {min_height}px;
     selection-background-color: {accent};
     selection-color: #ffffff;
+}}
+QAbstractSpinBox:disabled {{
+    background: {disabled_bg};
+    color: {disabled_text};
+    border: 1px solid {border};
 }}
 QAbstractSpinBox::up-button {{
     subcontrol-origin: border;
@@ -73,42 +84,27 @@ QAbstractSpinBox::down-button {{
 }}
 QAbstractSpinBox::up-button:hover,
 QAbstractSpinBox::down-button:hover {{
-    background: {button_hover};
+    background: rgba(37, 99, 235, 0.12);
 }}
 QAbstractSpinBox::up-button:pressed,
 QAbstractSpinBox::down-button:pressed {{
-    background: {button_pressed};
+    background: rgba(37, 99, 235, 0.22);
 }}
 """
 
 
 def _theme_qss() -> str:
-    """Hoja de estilos del spinbox según el tema actual (claro/oscuro)."""
-    dark = isDarkTheme()
-    accent = str(getattr(qconfig, "themeColor", "") or ACCENT_FALLBACK)
-    if dark:
-        palette = {
-            "background": "#272727",
-            "border": "rgba(255, 255, 255, 0.12)",
-            "color": "#fafafa",
-            "button_hover": "rgba(255, 255, 255, 0.08)",
-            "button_pressed": "rgba(255, 255, 255, 0.14)",
-        }
-    else:
-        palette = {
-            "background": "#ffffff",
-            "border": "rgba(0, 0, 0, 0.10)",
-            "color": "#1a1a1a",
-            "button_hover": "rgba(0, 0, 0, 0.06)",
-            "button_pressed": "rgba(0, 0, 0, 0.12)",
-            "theme": "light",
-        }
-    palette.update({
-        "accent": accent,
-        "min_height": MIN_HEIGHT_PX,
-        "padding_right": BUTTON_AREA_PX - 10,
-    })
-    return _QSS.format(**palette)
+    """Hoja de estilos del spinbox — SIEMPRE claro, desde theme.py."""
+    return _QSS.format(
+        background=SURFACE,
+        border=BORDER,
+        color=TEXT,
+        disabled_bg=DISABLED_BG,
+        disabled_text=DISABLED_TEXT,
+        accent=ACCENT,
+        min_height=MIN_HEIGHT_PX,
+        padding_right=BUTTON_AREA_PX - 10,
+    )
 
 
 def _width_for_text(text: str) -> int:
@@ -130,11 +126,6 @@ class _FluentSpinMixin:
         self.setButtonSymbols(QSpinBox.ButtonSymbols.UpDownArrows)
         self.setAccelerated(True)
         self._apply_theme_qss()
-        try:
-            # Reaplicar colores al cambiar claro/oscuro sin reiniciar
-            qconfig.themeChanged.connect(self._apply_theme_qss)
-        except Exception:
-            pass
 
     def _apply_theme_qss(self) -> None:
         self.setStyleSheet(_theme_qss())

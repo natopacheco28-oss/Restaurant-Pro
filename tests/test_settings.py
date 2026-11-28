@@ -8,7 +8,7 @@ def test_defaults_are_available(tmp_path):
     settings = Settings(tmp_path / "config.json")
     assert settings.get("restaurant.name") == DEFAULT_SETTINGS["restaurant"]["name"]
     assert settings.get("ticket.currency") == "$"
-    assert settings.get("ui.theme") == "auto"
+    assert settings.get("ui.theme") == "light"   # tema claro único
     assert settings.get("no.existe.clave") is None
 
 

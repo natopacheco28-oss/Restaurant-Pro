@@ -69,26 +69,31 @@ def setup_logging() -> None:
 
 
 def apply_theme(settings: Settings) -> None:
-    """Aplica el tema (claro/oscuro/automático) y el color de acento."""
-    theme_value = str(settings.get("ui.theme", "auto"))
-    theme_map = {"auto": Theme.AUTO, "light": Theme.LIGHT, "dark": Theme.DARK}
+    """Aplica el TEMA CLARO ÚNICO con la paleta corporativa.
+
+    No existe modo oscuro: aunque Windows esté en modo oscuro, el programa
+    se ve claro (tema Light de Fluent + Fusion + QPalette + esquema Light,
+    ver `app/ui/styles/theme.py`).
+    """
+    from app.ui.styles.theme import DEFAULT_ACCENT, qcolor
+
     try:
-        setTheme(theme_map.get(theme_value, Theme.AUTO))
-    except Exception:
         setTheme(Theme.LIGHT)
+    except Exception:
+        pass
     # Color de acento: validar el hex guardado; si falta o es inválido,
-    # usar el color por defecto sin fallar
+    # usar el azul corporativo por defecto sin fallar
     accent_value = str(settings.get("ui.accent", "") or "").strip()
     try:
         from PySide6.QtGui import QColor
 
-        color = QColor(accent_value) if accent_value else QColor("#ff7a1a")
+        color = QColor(accent_value) if accent_value else QColor(DEFAULT_ACCENT)
         if not color.isValid():
-            color = QColor("#ff7a1a")
+            color = QColor(DEFAULT_ACCENT)
         setThemeColor(color)
     except Exception:
         try:
-            setThemeColor("#ff7a1a")
+            setThemeColor(qcolor(DEFAULT_ACCENT))
         except Exception:
             pass
 
@@ -188,6 +193,12 @@ def run() -> int:
     app.setApplicationVersion(APP_VERSION)
     app.setWindowIcon(QIcon(str(icon_asset_path())))
 
+    # Tema claro único: Fusion + QPalette claro + esquema Light + fuente base
+    from app.ui.styles.theme import app_font, apply_light_palette
+
+    apply_light_palette(app)
+    app.setFont(app_font())
+
     ensure_directories()
     if not check_write_permissions():
         return 1
@@ -208,6 +219,16 @@ def run() -> int:
     from app.context import ctx
 
     apply_theme(ctx.settings)
+
+    # Hoja de estilos global del tema claro (tooltips, menús, scrollbars)
+    try:
+        from pathlib import Path
+
+        qss_path = Path(__file__).parent / "ui" / "styles" / "theme.qss"
+        app.setStyleSheet(app.styleSheet() + "\n" + qss_path.read_text(
+            encoding="utf-8"))
+    except Exception:
+        pass
 
     # Splash bootlogo con animación
     from app.ui.splash import BootSplash
