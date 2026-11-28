@@ -1,0 +1,443 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Layouts
+import "../components"
+
+/*
+ * Ajustes en pestañas: Restaurante, Ticket, Almacén, Seguridad,
+ * Respaldos y Acerca de. La edición requiere el modo edición (unlocked).
+ */
+C.Page {
+    id: page
+    padding: 16
+    background: null
+
+    property int innerTab: 0
+
+    function openHiddenMenu() {
+        if (!Security.unlocked) {
+            Bridge.notify("Herramientas", "Desbloquea la edición primero.", "warning")
+            return
+        }
+        hiddenMenuDialog.open()
+    }
+
+    // casilla ligada a un ajuste (carga inicial + guardado al alternar)
+    component SettingCheck: C.CheckBox {
+        property string settingKey: ""
+        enabled: Security.unlocked
+        font.pixelSize: 12
+        Component.onCompleted: checked = !!SettingsCtl.get(settingKey)
+        onToggled: SettingsCtl.set(settingKey, checked)
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 12
+
+        SectionHeader {
+            Layout.fillWidth: true
+            title: "Ajustes"
+            subtitle: "Restaurante, ticket, impresión y respaldos"
+            AppButton {
+                variant: "ghost"
+                iconText: "🖨"
+                text: "Imprimir ticket de prueba"
+                onClicked: {
+                    var r = SettingsCtl.test_print()
+                    Bridge.notify("Impresión de prueba", r.message || "",
+                                  r.ok ? "success" : "error")
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Repeater {
+                model: ["Restaurante", "Ticket", "Almacén", "Seguridad",
+                        "Respaldos", "Acerca de"]
+                delegate: AppButton {
+                    variant: page.innerTab === index ? "primary" : "subtle"
+                    text: modelData
+                    onClicked: page.innerTab = index
+                }
+            }
+        }
+
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: page.innerTab
+
+            // ============ RESTAURANTE ============
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                title: "Datos del restaurante"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+                    Component.onCompleted: {
+                        nameField.text = SettingsCtl.get("restaurant.name") || ""
+                        sloganField.text = SettingsCtl.get("restaurant.slogan") || ""
+                        phoneField.text = SettingsCtl.get("restaurant.phone") || ""
+                        addressField.text = SettingsCtl.get("restaurant.address") || ""
+                        taxField.text = SettingsCtl.get("restaurant.tax_id") || ""
+                        socialField.text = SettingsCtl.get("restaurant.social") || ""
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Nombre"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: nameField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("restaurant.name", text) }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Eslogan"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: sloganField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("restaurant.slogan", text) }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.preferredWidth: 1
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Teléfono"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: phoneField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("restaurant.phone", text) }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Dirección"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: addressField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("restaurant.address", text) }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.preferredWidth: 1
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "RFC / dato fiscal"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: taxField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("restaurant.tax_id", text) }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Redes sociales"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: socialField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("restaurant.social", text) }
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Los cambios se guardan al salir del campo. El logo " +
+                              "personalizado se elige en el menú oculto (Ctrl+P)."
+                        font.pixelSize: 11
+                        color: T.textSec
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            // ============ TICKET / IMPRESIÓN ============
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                title: "Ticket e impresión"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+                    Component.onCompleted: {
+                        currencyField.text = SettingsCtl.get("ticket.currency") || "$"
+                        taxRateField.text = String(SettingsCtl.get("ticket.tax_rate") || 0)
+                        tipField.text = String(SettingsCtl.get("ticket.tip_suggested") || 0)
+                        footerField.text = SettingsCtl.get("ticket.footer") || ""
+                        policiesField.text = SettingsCtl.get("ticket.policies") || ""
+                        widthCombo.currentIndex =
+                            String(SettingsCtl.get("ticket.width_chars") || 48) === "32" ? 0 : 1
+                        autoPrintCheck.checked = !!SettingsCtl.get("ticket.auto_print")
+                        showLogoCheck.checked = !!SettingsCtl.get("ticket.show_logo")
+                        autoCutCheck.checked = !!SettingsCtl.get("ticket.auto_cut")
+                        drawerCheck.checked = !!SettingsCtl.get("ticket.open_drawer")
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Impresora"; font.pixelSize: 12; color: T.textSec }
+                            Combo {
+                                id: printerCombo
+                                Layout.fillWidth: true
+                                model: [{ label: "(Predeterminada de Windows)", value: "" }]
+                                    .concat(SettingsCtl.printers.rows)
+                                textRole: "label"
+                                Component.onCompleted: {
+                                    var cur = SettingsCtl.get("ticket.printer_name") || ""
+                                    for (var i = 0; i < model.length; i++)
+                                        if (String(model[i].value) === cur)
+                                            currentIndex = i
+                                }
+                                onActivated: function (idx) {
+                                    var v = model[idx] ? model[idx].value : ""
+                                    SettingsCtl.set("ticket.printer_name", v)
+                                }
+                            }
+                        }
+                        ColumnLayout {
+                            Layout.preferredWidth: 200
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Papel"; font.pixelSize: 12; color: T.textSec }
+                            Combo {
+                                id: widthCombo
+                                Layout.fillWidth: true
+                                model: [
+                                    { label: "58 mm (32 columnas)", value: 32 },
+                                    { label: "80 mm (48 columnas)", value: 48 }
+                                ]
+                                textRole: "label"
+                                onActivated: function (idx) {
+                                    SettingsCtl.set("ticket.width_chars",
+                                                    model[idx].value)
+                                }
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Moneda"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: currencyField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("ticket.currency", text) }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Impuesto %"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: taxRateField; Layout.fillWidth: true
+                                    validator: DoubleValidator { bottom: 0; top: 100; decimals: 2 }
+                                    onEditingFinished: SettingsCtl.set("ticket.tax_rate", Number(text || 0)) }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Propina sugerida %"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: tipField; Layout.fillWidth: true
+                                    validator: DoubleValidator { bottom: 0; top: 100; decimals: 2 }
+                                    onEditingFinished: SettingsCtl.set("ticket.tip_suggested", Number(text || 0)) }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Pie del ticket"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: footerField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("ticket.footer", text) }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Políticas"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: policiesField; Layout.fillWidth: true
+                                    onEditingFinished: SettingsCtl.set("ticket.policies", text) }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 18
+                        SettingCheck { id: autoPrintCheck; settingKey: "ticket.auto_print"
+                                       text: "Imprimir al cobrar" }
+                        SettingCheck { id: showLogoCheck; settingKey: "ticket.show_logo"
+                                       text: "Mostrar logo" }
+                        SettingCheck { id: autoCutCheck; settingKey: "ticket.auto_cut"
+                                       text: "Corte automático" }
+                        SettingCheck { id: drawerCheck; settingKey: "ticket.open_drawer"
+                                       text: "Abrir cajón" }
+                    }
+                }
+            }
+
+            // ============ ALMACÉN ============
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                title: "Almacén"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+                    Component.onCompleted: {
+                        warnField.text = String(SettingsCtl.get("inventory.warning_days") || 7)
+                        staleField.text = String(SettingsCtl.get("inventory.stale_days") || 30)
+                        alertField.text = String(SettingsCtl.get("inventory.alert_interval_min") || 30)
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Días de aviso de caducidad"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: warnField; Layout.fillWidth: true
+                                    validator: IntValidator { bottom: 0; top: 365 }
+                                    onEditingFinished: SettingsCtl.set("inventory.warning_days", Number(text || 0)) }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Días para considerar obsoleto"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: staleField; Layout.fillWidth: true
+                                    validator: IntValidator { bottom: 1; top: 365 }
+                                    onEditingFinished: SettingsCtl.set("inventory.stale_days", Number(text || 0)) }
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text { text: "Revisión de alertas (minutos)"; font.pixelSize: 12; color: T.textSec }
+                            Field { id: alertField; Layout.fillWidth: true
+                                    validator: IntValidator { bottom: 1; top: 1440 }
+                                    onEditingFinished: SettingsCtl.set("inventory.alert_interval_min", Number(text || 0)) }
+                        }
+                    }
+                }
+            }
+
+            // ============ SEGURIDAD ============
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                title: "Seguridad"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 10
+                    Text {
+                        Layout.fillWidth: true
+                        text: Security.unlocked
+                              ? "Modo edición ACTIVO. Recuerda salir al terminar."
+                              : "El modo edición protege inventario, catálogo y ajustes."
+                        font.pixelSize: 13
+                        color: Security.unlocked ? T.success : T.textSec
+                        wrapMode: Text.WordWrap
+                    }
+                    RowLayout {
+                        spacing: 8
+                        AppButton {
+                            text: Security.unlocked ? "Salir del modo edición"
+                                                    : "Desbloquear edición…"
+                            onClicked: Security.unlocked ? Security.lock()
+                                                         : lockDialog.open()
+                        }
+                        AppButton {
+                            variant: "ghost"
+                            text: "Cambiar clave maestra…"
+                            enabled: Security.unlocked
+                            onClicked: changePwDialog.open()
+                        }
+                    }
+                }
+            }
+
+            // ============ RESPALDOS ============
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                title: "Respaldos"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+                    RowLayout {
+                        Layout.fillWidth: true
+                        AppButton {
+                            iconText: "💾"
+                            text: "Crear respaldo ahora"
+                            enabled: Security.unlocked
+                            onClicked: {
+                                var r = SettingsCtl.backup_now()
+                                Bridge.notify("Respaldos", r.message || "",
+                                              r.ok ? "success" : "error")
+                            }
+                        }
+                    }
+                    DataTable {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        model: SettingsCtl.backups
+                        columns: [
+                            { title: "Archivo", role: "name", w: 3 },
+                            { title: "Tamaño (KB)", role: "size_kb", w: 1.2, fmt: "int", align: "right" },
+                            { title: "", role: "path", w: 1.2, type: "actions", act: "edit" }
+                        ]
+                        onActionClicked: function (index, act) {
+                            if (act === "edit")
+                                restoreDialog.openFor(SettingsCtl.backups.rows[index].name,
+                                                      SettingsCtl.backups.rows[index].path)
+                        }
+                    }
+                }
+            }
+
+            // ============ ACERCA DE ============
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                title: "Acerca de"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 8
+                    Text { text: "Restaurant Pro " + Bridge.app_version()
+                           font.pixelSize: 16; font.weight: Font.Bold; color: T.text }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Punto de venta y administración para restaurantes.\n" +
+                              "Interfaz QML (Qt Quick) · Python + SQLite · ESC/POS.\n" +
+                              "Datos en la carpeta «data» junto al programa; respaldos en «backups»."
+                        font.pixelSize: 12
+                        color: T.textSec
+                        wrapMode: Text.WordWrap
+                    }
+                    Item { Layout.fillHeight: true }
+                }
+            }
+        }
+    }
+
+    LockDialog { id: lockDialog }
+    ChangePasswordDialog { id: changePwDialog }
+    HiddenMenuDialog { id: hiddenMenuDialog }
+
+    ConfirmDialog {
+        id: restoreDialog
+        property string targetPath: ""
+        function openFor(name, path) {
+            targetPath = path
+            message = "¿Restaurar el respaldo \"" + name + "\"? La base de " +
+                      "datos actual se sobrescribirá (se crea respaldo previo)."
+            open()
+        }
+        onConfirmed: {
+            var r = SettingsCtl.restore_backup(targetPath)
+            Bridge.notify("Respaldos", r.message || "", r.ok ? "success" : "error")
+        }
+    }
+}

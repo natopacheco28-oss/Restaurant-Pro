@@ -46,6 +46,12 @@ jobs:
       - name: Smoke test de importación
         run: python scripts/smoke_test.py
 
+      - name: Smoke test de la interfaz QML (arranque real offscreen)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: python scripts/smoke_qml.py
+
   build:
     name: EXE de Windows (PyInstaller)
     needs: tests

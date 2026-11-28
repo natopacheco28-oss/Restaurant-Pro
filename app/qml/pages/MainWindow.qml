@@ -1,0 +1,319 @@
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Layouts
+import Theme
+import "../components"
+
+/*
+ * Ventana principal: barra superior (menú, búsqueda global, título, tema,
+ * campana de alertas, usuario) + navegación lateral + páginas con transición.
+ */
+C.ApplicationWindow {
+    id: window
+    width: 1280
+    height: 800
+    minimumWidth: 1100
+    minimumHeight: 700
+    visible: true
+    title: "Restaurant Pro — " + Bridge.app_version()
+    color: T.bg
+
+    // ---------- página activa ----------
+    property int currentPage: 0            // 0 POS, 1 Catálogo, 2 Almacén,
+                                           // 3 Compras, 4 Estadísticas, 5 Ajustes
+    function go(page) { currentPage = page; }
+
+    property string userName: "Gerente"
+
+    // ---------- búsqueda global (topbar → POS) ----------
+    property string globalSearch: ""
+    onGlobalSearchChanged: {
+        if (currentPage !== 0 && globalSearch.length > 0)
+            currentPage = 0
+        posPage.pageSearch = globalSearch
+    }
+
+    // ---------- topbar ----------
+    Rectangle {
+        id: topbar
+        anchors { top: parent.top; left: parent.left; right: parent.right }
+        height: Theme.topbarHeight
+        color: T.topbar
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            spacing: 8
+
+            IconButton {
+                glyph: "☰"
+                tip: "Menú"
+                glyphColor: T.topbarText
+                onClicked: mainMenu.popup()
+            }
+            IconButton {
+                glyph: "🔍"
+                tip: "Buscar producto (F1)"
+                glyphColor: T.topbarText
+                onClicked: { window.go(0); searchField.forceActiveFocus(); }
+            }
+
+            Text {
+                text: "Restaurant Pro"
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+                color: T.topbarText
+                Layout.leftMargin: 4
+            }
+
+            Rectangle {
+                width: 340
+                height: 36
+                radius: 6
+                color: Qt.darker(T.topbar, 1.35)
+                border.width: searchField.activeFocus ? 2 : 1
+                border.color: searchField.activeFocus ? T.accent : Qt.lighter(T.topbar, 1.35)
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 4
+                    spacing: 4
+                    Text { text: "🔍"; font.pixelSize: 13; color: T.topbarText; opacity: 0.7 }
+                    C.TextField {
+                        id: searchField
+                        Layout.fillWidth: true
+                        placeholderText: "Buscar producto…  (F1)"
+                        font.pixelSize: 13
+                        color: T.topbarText
+                        placeholderTextColor: Qt.lighter(T.topbar, 1.7)
+                        background: null
+                        verticalAlignment: TextInput.AlignVCenter
+                        onTextChanged: window.globalSearch = text
+                    }
+                    IconButton {
+                        visible: searchField.text.length > 0
+                        glyph: "✕"
+                        glyphColor: T.topbarText
+                        onClicked: searchField.clear()
+                    }
+                }
+            }
+
+            IconButton {
+                glyph: T.isDark ? "☀" : "☾"
+                tip: T.isDark ? "Cambiar a tema claro" : "Cambiar a tema oscuro"
+                glyphColor: T.topbarText
+                onClicked: T.set_theme(T.isDark ? "light" : "dark")
+            }
+            IconButton {
+                glyph: "🔔"
+                tip: Alerts.count > 0 ? Alerts.count + " alertas de almacén" : "Sin alertas"
+                glyphColor: T.topbarText
+                onClicked: window.go(2)
+                Rectangle {
+                    visible: Alerts.count > 0
+                    width: 16; height: 16; radius: 8
+                    anchors { top: parent.top; right: parent.right; topMargin: 1; rightMargin: 1 }
+                    color: T.danger
+                    Text { anchors.centerIn: parent; text: Alerts.count > 9 ? "9+" : Alerts.count
+                           font.pixelSize: 10; color: "#FFFFFF"; font.weight: Font.Bold }
+                }
+            }
+
+            Rectangle {
+                width: userRow.implicitWidth + 24
+                height: 36
+                radius: 6
+                color: userMouse.pressed ? Qt.darker(T.topbar, 1.6) : Qt.darker(T.topbar, 1.35)
+                Row {
+                    id: userRow
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 24; height: 24; radius: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: T.accent
+                        Text { anchors.centerIn: parent; text: "👤"; font.pixelSize: 12 }
+                    }
+                    Text {
+                        text: Security.unlocked ? window.userName + " · edición" : window.userName
+                        font.pixelSize: 13
+                        color: T.topbarText
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+                MouseArea {
+                    id: userMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: userMenu.popup()
+                }
+            }
+        }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#000000"; opacity: 0.25 }
+    }
+
+    // ---------- menús ----------
+    C.Menu {
+        id: mainMenu
+        width: 240
+        C.MenuItem { text: "Caja…"; onTriggered: cashDialog.open() }
+        C.MenuItem { text: "Nueva comanda…  (F2)"; onTriggered: { window.go(0); comandaDialog.open(); } }
+        C.MenuSeparator { }
+        C.MenuItem { text: "Imprimir ticket de prueba"; enabled: Security.unlocked
+                     onTriggered: window.testPrint() }
+        C.MenuItem { text: "Historial de respaldos"; enabled: Security.unlocked
+                     onTriggered: window.go(5) }
+    }
+    C.Menu {
+        id: userMenu
+        width: 240
+        C.MenuItem {
+            text: Security.unlocked ? "Salir del modo edición" : "Desbloquear edición…"
+            onTriggered: Security.unlocked ? Security.lock() : lockDialog.open()
+        }
+        C.MenuItem { text: "Cambiar clave maestra…"; enabled: Security.unlocked
+                     onTriggered: changePwDialog.open() }
+        C.MenuSeparator { }
+        C.MenuItem { text: "Cerrar sesión"; onTriggered: Security.lock() }
+    }
+
+    function testPrint() {
+        var r = SettingsCtl.test_print()
+        window.showToast("Impresión", r.message || (r.ok ? "Enviado a impresora" : "Sin detalle"),
+                         r.ok ? "success" : "error")
+    }
+
+    // ---------- navegación lateral ----------
+    RowLayout {
+        anchors { top: topbar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+        spacing: 0
+
+        Rectangle {
+            id: navRail
+            Layout.preferredWidth: Theme.navWidth
+            Layout.fillHeight: true
+            color: T.surface
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.topMargin: 10
+                spacing: 2
+
+                Repeater {
+                    model: ListModel {
+                        ListElement { glyph: "🛒"; label: "Ventas" }
+                        ListElement { glyph: "🍽"; label: "Catálogo" }
+                        ListElement { glyph: "📦"; label: "Almacén" }
+                        ListElement { glyph: "🧾"; label: "Compras" }
+                        ListElement { glyph: "📊"; label: "Estadísticas" }
+                        ListElement { glyph: "⚙"; label: "Ajustes" }
+                    }
+                    delegate: Item {
+                        id: navItem
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 62
+                        readonly property bool activeNav: window.currentPage === index
+                        Rectangle {
+                            anchors.fill: parent
+                            color: navItem.activeNav ? Qt.rgba(0.145, 0.388, 0.921, 0.12)
+                                 : navMouse.containsMouse ? T.border : "transparent"
+                            Behavior on color { ColorAnimation { duration: 110 } }
+                        }
+                        Rectangle {
+                            width: 3; height: 32; radius: 1.5
+                            anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                            color: T.accent
+                            visible: navItem.activeNav
+                        }
+                        Column {
+                            anchors.centerIn: parent
+                            spacing: 3
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: model.glyph
+                                   font.pixelSize: 18; color: navItem.activeNav ? T.accent : T.textSec }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: model.label
+                                   font.pixelSize: 11
+                                   font.weight: navItem.activeNav ? Font.DemiBold : Font.Normal
+                                   color: navItem.activeNav ? T.accent : T.textSec }
+                        }
+                        MouseArea {
+                            id: navMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: window.go(index)
+                        }
+                    }
+                }
+                Item { Layout.fillHeight: true }
+            }
+        }
+
+        // ---------- páginas ----------
+        StackLayout {
+            id: pages
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: window.currentPage
+
+            PosPage { id: posPage }
+            CatalogPage { id: catalogPage }
+            InventoryPage { id: inventoryPage }
+            ShoppingPage { id: shoppingPage }
+            StatsPage { id: statsPage }
+            SettingsPage { id: settingsPage }
+        }
+    }
+
+    onCurrentPageChanged: fadeArea.restart()
+    SequentialAnimation {
+        id: fadeArea
+        NumberAnimation { target: pages; property: "opacity"; from: 1; to: 0.6; duration: 60 }
+        NumberAnimation { target: pages; property: "opacity"; from: 0.6; to: 1; duration: 100; easing.type: Easing.OutCubic }
+    }
+
+    // ---------- diálogos globales ----------
+    CashDialog { id: cashDialog }
+    ComandaDialog { id: comandaDialog }
+    LockDialog { id: lockDialog }
+    ChangePasswordDialog { id: changePwDialog }
+
+    // ---------- toasts ----------
+    Component { id: toastComp; Toast {} }
+    Column {
+        id: toastColumn
+        anchors { right: parent.right; top: topbar.bottom; rightMargin: 16; topMargin: 12 }
+        spacing: 8
+        z: 60
+    }
+    function showToast(title, message, kind) {
+        var item = toastComp.createObject(toastColumn, {
+            toastTitle: title, toastMessage: message, kind: kind || "info" })
+        if (item === null) { console.warn("toast:", message); return }
+        item.closed.connect(function () { item.destroy() })
+    }
+    Timer {
+        interval: 150; running: true; repeat: false
+        onTriggered: Bridge.toast.connect(window.showToast)
+    }
+    Connections {
+        target: Bridge
+        function onNavigateTo(page) { window.go(page) }
+    }
+
+    // ---------- atajos ----------
+    Shortcut { sequence: "F1"; onActivated: { window.go(0); searchField.forceActiveFocus() } }
+    Shortcut { sequence: "F2"; onActivated: comandaDialog.open() }
+    Shortcut { sequence: "F4"; onActivated: cashDialog.open() }
+    Shortcut { sequence: "Ctrl+P"; onActivated: settingsPage.openHiddenMenu() }
+    Shortcut { sequence: "F11"; onActivated: window.visibility === Window.FullScreen
+               ? window.showNormal() : window.showFullScreen() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: window.go(0) }
+    Shortcut { sequence: "Ctrl+2"; onActivated: window.go(1) }
+    Shortcut { sequence: "Ctrl+3"; onActivated: window.go(2) }
+    Shortcut { sequence: "Ctrl+4"; onActivated: window.go(3) }
+    Shortcut { sequence: "Ctrl+5"; onActivated: window.go(4) }
+    Shortcut { sequence: "Ctrl+6"; onActivated: window.go(5) }
+}
