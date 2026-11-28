@@ -1,0 +1,68 @@
+import QtQuick
+import QtQuick.Controls as C
+
+/* ComboBox estilizado (modelo {label, value} o lista simple). */
+C.ComboBox {
+    id: control
+    property string label: ""
+    implicitHeight: 34
+    font.pixelSize: 13
+
+    background: Rectangle {
+        radius: 6
+        color: control.enabled ? T.fieldBg : T.disabledBg
+        border.width: control.activeFocus ? 2 : 1
+        border.color: control.activeFocus ? T.accent : T.border
+    }
+    contentItem: Text {
+        leftPadding: 10; rightPadding: 30
+        text: control.displayText
+        font.pixelSize: 13
+        color: control.enabled ? T.text : T.disabledText
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+    }
+    indicator: Text {
+        anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+        text: "▾"; font.pixelSize: 13; color: T.textSec
+    }
+    popup: C.Popup {
+        y: control.height + 4
+        width: Math.max(control.width, 240)
+        implicitHeight: Math.min(contentItem.implicitHeight + 16, 420)
+        padding: 4
+        background: Rectangle { color: T.surface; radius: 8; border.color: T.border; border.width: 1 }
+        contentItem: ListView {
+            clip: true
+            implicitHeight: contentHeight
+            model: control.delegateModel
+            currentIndex: control.highlightedIndex
+            spacing: 2
+            delegate: C.ItemDelegate {
+                width: ListView.width
+                height: 32
+                contentItem: Text {
+                    leftPadding: 8
+                    text: modelData !== undefined ? modelData.label ? modelData.label : modelData
+                                                          : model.text !== undefined ? model.text : ""
+                    font.pixelSize: 13
+                    color: highlighted ? T.accent : T.text
+                    verticalAlignment: Text.AlignVCenter
+                }
+                highlighted: control.highlightedIndex === index
+                background: Rectangle {
+                    radius: 5
+                    color: highlighted ? Qt.rgba(0.145, 0.388, 0.921, 0.12) : "transparent"
+                }
+            }
+        }
+    }
+
+    Text {
+        visible: control.label.length > 0
+        text: control.label
+        font.pixelSize: 12
+        color: T.textSec
+        anchors { left: parent.left; bottom: parent.top; bottomMargin: 2 }
+    }
+}

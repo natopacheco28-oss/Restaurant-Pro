@@ -344,12 +344,17 @@ def test_palette_valores_exactos():
     assert t.FONT_FAMILY == "Segoe UI"
 
 
-def test_no_queda_modo_oscuro_en_el_proyecto():
-    """Ni selector de tema, ni isDarkTheme, ni DARK en el código de la app."""
+def test_no_queda_modo_oscuro_en_la_ui_de_widgets():
+    """La UI de widgets (legada) sigue siendo SOLO tema claro.
+
+    La nueva interfaz QML (app/bridge + app/qml) SÍ tiene tema oscuro y
+    claro (ver tests/test_bridge.py); esta regla aplica únicamente a
+    app/ui, donde no debe existir modo oscuro ni Fluent Theme.DARK.
+    """
     prohibidos = ("isDarkTheme", "ChartThemeDark", "Theme.DARK",
                   "Theme.AUTO", '"dark"', "'dark'", "setThemeColor(\n")
     offenders = []
-    for path in (PROJECT_ROOT / "app").rglob("*.py"):
+    for path in (PROJECT_ROOT / "app" / "ui").rglob("*.py"):
         source = path.read_text(encoding="utf-8")
         for token in prohibidos:
             if token in source:
@@ -357,11 +362,15 @@ def test_no_queda_modo_oscuro_en_el_proyecto():
     assert offenders == [], "\n".join(offenders)
 
 
-def test_unico_archivo_de_colores():
-    """Los colores hex viven SOLO en theme.py / theme.qss / spinboxes.py."""
+def test_unico_archivo_de_colores_en_widgets():
+    """En la UI de widgets los hex viven SOLO en theme.py/qss/spinboxes.
+
+    La interfaz QML define su paleta en app/bridge/controllers.py (claro y
+    oscuro conmutables) y los componentes QML consumen tokens, no hex.
+    """
     permitidos = {"theme.py", "theme.qss", "spinboxes.py"}
     offenders = []
-    for path in (PROJECT_ROOT / "app").rglob("*.py"):
+    for path in (PROJECT_ROOT / "app" / "ui").rglob("*.py"):
         if path.name in permitidos:
             continue
         source = path.read_text(encoding="utf-8")

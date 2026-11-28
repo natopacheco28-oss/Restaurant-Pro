@@ -11,19 +11,25 @@ Comando:  pyinstaller restaurante_pro.spec --noconfirm
 """
 
 a = Analysis(
-    ["main.py"],
+    ["main_qml.py"],
     pathex=["."],
     binaries=[],
-    # El logo y el icono viajan dentro del paquete
-    datas=[("assets", "assets")],
+    # El logo y el icono viajan dentro del paquete, junto con los archivos
+    # QML compilados en recursos Qt (app/qml) y su fuente para el import path
+    datas=[("assets", "assets"), ("app/qml", "app/qml")],
     # win32print/win32api solo se usan en Windows (impresión RAW ESC/POS)
     # QtPrintSupport queda incluido explícitamente (QPrinter/QPrintDialog)
+    # La UI QML requiere QtQml/QtQuick/QuickControls2 y QtCharts (estadísticas)
     hiddenimports=[
         "win32print",
         "win32api",
         "win32con",
         "pywintypes",
         "PySide6.QtPrintSupport",
+        "PySide6.QtQml",
+        "PySide6.QtQuick",
+        "PySide6.QtQuickControls2",
+        "PySide6.QtCharts",
     ],
     hookspath=[],
     hooksconfig={},
@@ -34,8 +40,6 @@ a = Analysis(
         "pydoc_data",
         "PySide6.QtWebEngineCore",
         "PySide6.QtWebEngineWidgets",
-        "PySide6.QtQml",
-        "PySide6.QtQuick",
         "PySide6.Qt3DCore",
         "PySide6.Qt3DRender",
         "PySide6.Qt3DQuick",

@@ -2,8 +2,9 @@
 
 **Punto de venta y administración para restaurantes en Windows** — con la misma
 filosofía portable de ABCell Pro: un ejecutable, los datos junto a él y
-respaldos locales. Interfaz **Fluent Design** (PySide6 + PySide6-Fluent-Widgets)
-sobre **SQLite**.
+respaldos locales. Interfaz gráfica moderna en **QML / Qt Quick**
+(PySide6 + Qt Quick Controls + QtCharts, render acelerado por GPU) con Python
+solo para la lógica de negocio, sobre **SQLite**.
 
 ![Build](https://github.com/natopacheco28-oss/Restaurant-Pro/actions/workflows/build.yml/badge.svg)
 
@@ -132,9 +133,10 @@ sobre **SQLite**.
 - **Inventario y alertas**: días de aviso de caducidad por defecto, días para
   considerar «sin movimiento», frecuencia de revisión de alertas, activar o
   desactivar cada tipo de notificación y notificaciones de Windows.
-- Tema **claro único** (profesional, azul corporativo #2563EB) — sin modo
-  oscuro. Se fuerza claro aunque Windows esté en modo oscuro. El **color de
-  acento** es configurable en Ajustes (por defecto el azul corporativo).
+- **Tema oscuro elegante y tema claro**, conmutables desde la barra superior
+  (botón ☾/☀) y recordados en la configuración. Paleta corporativa azul
+  (#2563EB en claro / #3B82F6 en oscuro) aplicada de forma consistente en
+  botones, tablas, formularios, gráficas y modales de la interfaz QML.
 - Datos y respaldos (carpeta configurable, respaldar/restaurar, abrir carpeta).
 
 ### 🖨️ Impresión de tickets
@@ -167,27 +169,41 @@ sobre **SQLite**.
 python -m venv .venv
 .venv\Scripts\activate          # Windows (Linux/macOS: source .venv/bin/activate)
 pip install -r requirements.txt -r requirements-dev.txt
-python main.py
+python main_qml.py              # interfaz QML (recomendada)
+python main.py                  # interfaz clásica de widgets (legada)
 ```
 
-Requisitos: **Python 3.11+**. En el primer arranque el asistente pedirá crear
-la clave maestra.
+Requisitos: **Python 3.11+**. La clave maestra se crea al desbloquear la
+edición por primera vez (menú de usuario → «Desbloquear edición…»).
 
 ### Pruebas
 
 ```bash
-pytest                          # 86 pruebas unitarias (servicios, almacén, seguridad, BD, tickets, respaldos)
+pytest                          # 135 pruebas (servicios, puente QML, widgets, BD, tickets, respaldos)
 python scripts/smoke_test.py    # importa todos los módulos de la app
+python scripts/smoke_qml.py     # arranca la interfaz QML real (offscreen) y captura PNG
 ```
 
 ### Estructura del código
 
 ```
-main.py                     ← punto de entrada
+main_qml.py                 ← punto de entrada de la interfaz QML (recomendada)
+main.py                     ← punto de entrada de la interfaz de widgets (legada)
 app/
-├── application.py          ← arranque: permisos, tema, splash, asistente, ventana
+├── application.py          ← ensamblado de servicios + arranque legado
 ├── context.py              ← contenedor de servicios activos (ctx)
 ├── signals.py              ← bus de señales (actualización sin reiniciar)
+├── bridge/                 ← PUENTE Python ⇄ QML (arquitectura modelo-vista)
+│   ├── models.py           ← QAbstractListModel genérico + modelos por dominio
+│   ├── controllers.py      ← QObject con @Slot/@Property/Signals (POS, catálogo,
+│   │                          inventario, compras, estadísticas, ajustes,
+│   │                          seguridad, alertas, tema claro/oscuro)
+│   └── registry.py         ← install(ctx, engine): registra el puente en QML
+├── qml/                    ← INTERFAZ GRÁFICA (Qt Quick / QML)
+│   ├── Theme/              ← singleton del sistema de diseño (métricas)
+│   ├── components/         ← botones, tablas, tarjetas, KPIs, modales, toasts…
+│   └── pages/              ← MainWindow + páginas POS, Catálogo, Almacén,
+│                              Compras, Estadísticas y Ajustes (+ diálogos)
 ├── core/
 │   ├── paths.py            ← rutas portables junto al .exe
 │   ├── settings.py         ← configuración JSON con defaults fusionados
@@ -202,16 +218,17 @@ app/
 │   ├── ticket_builder.py   ← texto del ticket alineado (32/48 caracteres)
 │   ├── escpos.py           ← comandos ESC/POS + logo rasterizado
 │   └── printer.py          ← win32print RAW y QPrinter
-└── ui/
-    ├── splash.py           ← bootlogo animado
-    ├── first_run.py        ← asistente de primer arranque
-    ├── main_window.py      ← navegación lateral + campana de alertas + Ctrl+P
-    ├── common.py           ← widgets compartidos (banner de edición, tarjetas…)
-    ├── dialogs/            ← cobro, caja, tickets, catálogo, inventario, compras,
-    │                          notificaciones y seguridad
-    └── modules/            ← Caja, Catálogo, Inventario (5 vistas),
-                               Estadísticas y Ajustes
+└── ui/                     ← (legado) interfaz de widgets: splash, asistente,
+                               módulos y diálogos
 ```
+
+**Arquitectura**: QML no contiene lógica de negocio — consume controladores
+(`Pos`, `Catalog`, `Inventory`, `Stats`, `SettingsCtl`, `Security`, `Alerts`,
+`T`) y modelos Qt expuestos por `app/bridge`; toda regla vive en
+`app/core/services` (SQLite/transacciones), cubierta por pruebas. El bus de
+señales (`app/signals.py`) mantiene las tablas de la UI sincronizadas al
+instante. Referencia 1920×1080, funciona también en 1366×768 (mínimo
+1100×700).
 
 ---
 

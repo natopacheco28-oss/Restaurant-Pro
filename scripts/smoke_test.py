@@ -31,6 +31,10 @@ MODULES = [
     "app.printing.ticket_builder",
     "app.printing.escpos",
     "app.printing.printer",
+    "app.bridge",
+    "app.bridge.models",
+    "app.bridge.controllers",
+    "app.bridge.registry",
     "app.ui.common",
     "app.ui.splash",
     "app.ui.first_run",
@@ -51,6 +55,7 @@ MODULES = [
     "app.ui.modules.settings_module",
     "app.application",
     "main",
+    "main_qml",
 ]
 
 
