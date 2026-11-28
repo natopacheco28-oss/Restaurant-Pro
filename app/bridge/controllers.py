@@ -17,6 +17,7 @@ from app.bridge.models import (
     BackupsModel,
     CartModel,
     CategoriesModel,
+    ComandasModel,
     IngredientsModel,
     LotsModel,
     MovementsModel,
@@ -617,10 +618,12 @@ class CatalogController(_Base):
 
 class InventoryController(_Base):
     dataChanged = Signal()
+    typeFilterChanged = Signal()
 
     def __init__(self, ctx, parent=None):
         super().__init__(ctx, parent)
         self._search = ""
+        self._type_filter = ""
         self._ingredients = IngredientsModel(self)
         self._movements = MovementsModel(self)
         self._filtered_movements = MovementsModel(self)
@@ -685,10 +688,30 @@ class InventoryController(_Base):
         self._search = search.strip()
         self.refresh()
 
+    @Slot(str)
+    def set_type_filter(self, itype: str) -> None:
+        """Filtra la lista de insumos por tipo/categoría ("" = todos)."""
+        self._type_filter = (itype or "").strip()
+        self.typeFilterChanged.emit()
+        self.refresh()
+
+    def _get_type_filter(self) -> str:
+        return self._type_filter
+
+    typeFilter = Property(str, _get_type_filter, notify=typeFilterChanged)
+
+    @Slot(result="QVariantList")
+    def type_options(self) -> list:
+        """Tipos de insumo existentes (para el Combo de filtro/diálogo)."""
+        try:
+            return self.ctx.inventory.ingredient_types()
+        except Exception:
+            return []
+
     @Slot()
     def refresh(self) -> None:
-        self._ingredients.set_rows(
-            self.ctx.inventory.list_ingredients(search=self._search))
+        self._ingredients.set_rows(self.ctx.inventory.list_ingredients(
+            search=self._search, itype=self._type_filter))
         self.refresh_movements()
         self.refresh_lots()
         self.refresh_stale()
@@ -745,6 +768,7 @@ class InventoryController(_Base):
         ingredient_id = args.get("id")
         name = str(args.get("name") or "").strip()
         unit = str(args.get("unit") or "pza")
+        itype = str(args.get("itype") or "").strip()
         min_stock = float(args.get("min_stock") or 0)
         ideal = float(args.get("ideal_stock") or 0)
         cost = float(args.get("cost") or 0)
@@ -757,12 +781,12 @@ class InventoryController(_Base):
                 new_id = self.ctx.inventory.add_ingredient(
                     name, unit, stock=stock, min_stock=min_stock, cost=cost,
                     ideal_stock=ideal, supplier=supplier,
-                    warning_days=warn_days)
+                    warning_days=warn_days, itype=itype)
                 return {"id": new_id}
             self.ctx.inventory.update_ingredient(
                 int(ingredient_id), name=name, unit=unit, min_stock=min_stock,
                 ideal_stock=ideal, cost=cost, supplier=supplier,
-                warning_days=warn_days)
+                warning_days=warn_days, itype=itype)
             return {"id": int(ingredient_id)}
 
         payload = self.guarded(run, "Insumo guardado")
@@ -1223,6 +1247,131 @@ class SecurityController(_Base):
 # Alertas del almacén
 # ======================================================================
 
+class ComandaController(_Base):
+    """Comandas de meseros: página Cocina + servidor LAN (pre-APK Android)."""
+
+    dataChanged = Signal()
+    networkCfgChanged = Signal()
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(ctx, parent)
+        self._pending = ComandasModel(self)
+        self._counts = {"pendiente": 0, "en_preparacion": 0, "lista": 0,
+                        "entregada": 0, "cancelada": 0}
+        try:
+            ctx.bus.comandasChanged.connect(self.refresh)
+        except Exception:
+            pass
+        self.refresh()
+
+    # --- modelo de la página Cocina (pendientes + en preparación + listas) ---
+    @Property(QObject, constant=True)
+    def open_comandas(self):
+        return self._pending
+
+    pendingCount = Property(int, lambda self: int(self._counts.get("pendiente", 0)),
+                            notify=dataChanged)
+    readyCount = Property(int, lambda self: int(self._counts.get("lista", 0)),
+                          notify=dataChanged)
+    preparingCount = Property(int,
+                              lambda self: int(self._counts.get("en_preparacion", 0)),
+                              notify=dataChanged)
+
+    @Slot()
+    def refresh(self) -> None:
+        try:
+            rows: list[dict] = []
+            for status in ("lista", "en_preparacion", "pendiente"):
+                rows.extend(self.ctx.comandas.list_comandas(status=status,
+                                                            limit=60))
+            self._pending.set_rows(rows)
+            self._counts = self.ctx.comandas.counts_by_status()
+        except Exception:
+            self._pending.set_rows([])
+        self.dataChanged.emit()
+        self.networkCfgChanged.emit()
+
+    @Slot(str, result="QVariantMap")
+    def create_comanda(self, payload: dict) -> dict:
+        """Comanda manual desde el PC (prueba sin APK)."""
+        def run():
+            created = self.ctx.comandas.create_comanda(
+                items=list(payload.get("items") or []),
+                waiter=str(payload.get("waiter") or ""),
+                table_name=str(payload.get("table") or ""),
+                note=str(payload.get("note") or ""),
+                device="PC",
+            )
+            return {"folio": created["folio"],
+                    "message": f"Comanda #{created['folio']} enviada a cocina."}
+        return self.guarded(run)
+
+    @Slot(int, str, result="QVariantMap")
+    def set_status(self, comanda_id: int, status: str) -> dict:
+        labels = {"en_preparacion": "Comanda en preparación",
+                  "lista": "Comanda lista para servir",
+                  "entregada": "Comanda entregada",
+                  "cancelada": "Comanda cancelada",
+                  "pendiente": "Comanda marcada pendiente"}
+
+        def run():
+            updated = self.ctx.comandas.set_status(int(comanda_id), status)
+            return {"folio": updated["folio"],
+                    "message": f"{labels.get(status, 'Comanda')} "
+                               f"#{updated['folio']}."}
+
+        return self.guarded(run)
+
+    def _network_cfg(self) -> dict:
+        server = getattr(self.ctx, "comanda_server", None)
+        try:
+            from app.core.network.comanda_server import lan_ip
+
+            ip = lan_ip()
+        except Exception:
+            ip = "127.0.0.1"
+        return {
+            "ip": ip,
+            "port": int(server.port) if server else 5510,
+            "running": bool(server.is_running()) if server else False,
+            "token": str(self.ctx.settings.get("comandas.token", "") or ""),
+        }
+
+    def _get_network_cfg(self) -> dict:
+        return self._network_cfg()
+
+    networkCfg = Property("QVariantMap", _get_network_cfg,
+                          notify=networkCfgChanged)
+
+    @Slot(result="QVariantMap")
+    def network_config(self) -> dict:
+        """Config de red para Ajustes → Cocina / Red."""
+        return _ok(**self._network_cfg())
+
+    @Slot(result="QVariantMap")
+    def restart_server(self) -> dict:
+        """Aplica cambios de puerto/PIN reiniciando el servidor LAN."""
+        server = getattr(self.ctx, "comanda_server", None)
+        if server is None:
+            return _fail("Servidor de comandas no disponible")
+
+        def run():
+            server.stop()
+            started = server.start() if server.enabled else False
+            if not server.enabled:
+                return {"message": "Servidor de comandas desactivado."}
+            if started:
+                return {"message": f"Servidor de comandas activo en el puerto "
+                                   f"{server.port}."}
+            return {"message": f"No se pudo abrir el puerto {server.port} "
+                               "(¿otro proceso lo usa?)."}
+
+        payload = self.guarded(run)
+        self.networkCfgChanged.emit()
+        self.dataChanged.emit()
+        return payload
+
+
 class AlertsController(_Base):
     alertsChanged = Signal()
 
@@ -1436,12 +1585,14 @@ class Bridge(_Base):
         self.settings = SettingsController(ctx, self)
         self.security = SecurityController(ctx, self)
         self.alerts = AlertsController(ctx, self)
+        self.comandas = ComandaController(ctx, self)
         # El branding (nombre/logo en la barra principal) se refresca con
         # cualquier cambio de ajustes hecho desde QML.
         self.settings.settingsChanged.connect(self.bridge._refresh_branding)
         self._all = [
             self.bridge, self.theme, self.pos, self.catalog, self.inventory,
             self.stats, self.settings, self.security, self.alerts,
+            self.comandas,
         ]
         self._connect_bus()
         self._register(engine)
@@ -1471,6 +1622,7 @@ class Bridge(_Base):
         context.setContextProperty("SettingsCtl", self.settings)
         context.setContextProperty("Security", self.security)
         context.setContextProperty("Alerts", self.alerts)
+        context.setContextProperty("Comandas", self.comandas)
 
 
 def install(ctx, engine) -> Bridge:

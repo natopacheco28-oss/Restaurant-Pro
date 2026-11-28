@@ -35,14 +35,16 @@ from app.core.paths import (
     security_file,
 )
 from app.core.security import SecurityManager
+from app.core.network.comanda_server import ComandaServer
 from app.core.services.alerts_service import AlertsService
+from app.core.services.comanda_service import ComandaService
 from app.core.services.catalog_service import CatalogService
 from app.core.services.inventory_service import InventoryService
 from app.core.services.sales_service import SalesService
 from app.core.services.shopping_service import ShoppingService
 from app.core.services.stats_service import StatsService
 from app.core.settings import Settings
-from app.context import init_context
+from app.context import ctx, init_context
 from app.printing.printer import PrinterManager
 from app.signals import SignalBus
 from app.version import APP_NAME, APP_DESCRIPTION, APP_VERSION
@@ -135,6 +137,10 @@ def build_context() -> None:
     inventory = InventoryService(db, bus, settings)
     shopping = ShoppingService(db, bus, inventory)
     alerts = AlertsService(db, inventory, settings)
+    comandas = ComandaService(db, bus)
+
+    catalog = CatalogService(db, bus)
+    comanda_server = ComandaServer(comandas, catalog, bus, settings)
 
     init_context(
         settings=settings,
@@ -143,13 +149,17 @@ def build_context() -> None:
         security=security,
         backup=backup,
         printer=printer,
-        catalog=CatalogService(db, bus),
+        catalog=catalog,
         inventory=inventory,
         shopping=shopping,
         alerts=alerts,
         sales=SalesService(db, bus, settings),
         stats=StatsService(db, settings),
+        comandas=comandas,
     )
+    ctx.comanda_server = comanda_server
+    if comanda_server.enabled:
+        comanda_server.start()
 
 
 def _backup_dir(settings: Settings):

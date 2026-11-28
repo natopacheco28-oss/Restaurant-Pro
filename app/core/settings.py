@@ -38,6 +38,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "open_drawer": False,    # apertura de cajón monetario
         "auto_print": True,      # imprimir ticket automáticamente al cobrar
     },
+    "comandas": {
+        "enabled": True,         # servidor LAN para meseros (APK Android)
+        "port": 5510,
+        "token": "",             # PIN opcional que debe enviar la APK
+    },
     "ui": {
         # SOLO existe el tema claro (se fuerza en application.py). La clave
         # "theme" se conserva por compatibilidad con configuraciones viejas

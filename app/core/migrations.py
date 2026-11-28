@@ -189,9 +189,30 @@ CREATE INDEX IF NOT EXISTS idx_slist_items     ON shopping_list_items(list_id);
 """
 
 # Cada migración: {versión: [sentencias SQL]} — solo añadir versiones nuevas
+# --- v3: tipos de insumo + comandas de meseros (red / APK Android) --------
+SCHEMA_V3 = """
+ALTER TABLE ingredients ADD COLUMN itype TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS comandas (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    folio      INTEGER NOT NULL UNIQUE,
+    waiter     TEXT    NOT NULL DEFAULT '',
+    table_name TEXT    NOT NULL DEFAULT '',
+    note       TEXT    NOT NULL DEFAULT '',
+    items      TEXT    NOT NULL DEFAULT '[]',
+    status     TEXT    NOT NULL DEFAULT 'pendiente'
+               CHECK (status IN ('pendiente','en_preparacion','lista','entregada','cancelada')),
+    device     TEXT    NOT NULL DEFAULT '',
+    created_at TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+    updated_at TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_comandas_status ON comandas(status, id);
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
+    3: [SCHEMA_V3],
 }
 
 
