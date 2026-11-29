@@ -157,34 +157,31 @@ C.ApplicationWindow {
                 }
             }
 
+            // Letrero fijo: ESTA PC es la máquina principal (master) de las
+            // APK Android. No abre menú ni opciones.
             Rectangle {
-                width: userRow.implicitWidth + 24
+                width: masterRow.implicitWidth + 24
                 height: 36
                 radius: 6
-                color: userMouse.pressed ? Qt.darker(T.topbar, 1.6) : Qt.darker(T.topbar, 1.35)
+                color: Qt.darker(T.topbar, 1.35)
+                border.width: 1
+                border.color: Qt.lighter(T.topbar, 1.35)
                 Row {
-                    id: userRow
+                    id: masterRow
                     anchors.centerIn: parent
                     spacing: 8
-                    Rectangle {
-                        width: 24; height: 24; radius: 12
+                    Text {
+                        text: "🏪"
+                        font.pixelSize: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        color: T.accent
-                        Text { anchors.centerIn: parent; text: "👤"; font.pixelSize: 12 }
                     }
                     Text {
-                        text: Security.unlocked ? window.userName + " · edición" : window.userName
+                        text: "Caja Maestra"
                         font.pixelSize: 13
+                        font.weight: Font.DemiBold
                         color: T.topbarText
                         anchors.verticalCenter: parent.verticalCenter
                     }
-                }
-                MouseArea {
-                    id: userMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: userMenu.popup()
                 }
             }
         }
@@ -205,6 +202,7 @@ C.ApplicationWindow {
     }
     C.Menu {
         id: userMenu
+        visible: false
         width: 240
         C.MenuItem {
             text: Security.unlocked ? "Salir del modo edición" : "Desbloquear edición…"

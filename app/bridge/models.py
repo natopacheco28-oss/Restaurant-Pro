@@ -178,6 +178,16 @@ class ComandasModel(TableModel):
             parent)
 
 
+class TablesModel(TableModel):
+    def __init__(self, parent=None):
+        super().__init__(["id", "name", "seats", "active"], parent)
+
+
+class DevicesModel(TableModel):
+    def __init__(self, parent=None):
+        super().__init__(["ip", "role", "name", "last_seen"], parent)
+
+
 class BackupsModel(TableModel):
     def __init__(self, parent=None):
         super().__init__(["path", "name", "size_kb", "modified"], parent)

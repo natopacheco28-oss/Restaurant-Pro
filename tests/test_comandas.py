@@ -146,6 +146,27 @@ class TestComandaServer:
         response = server.handle({"action": "nada"})
         assert response["ok"] is False
 
+    def test_register_device_roles(self, comandas, catalog_svc, bus, settings):
+        server = ComandaServer(comandas, catalog_svc, bus, settings)
+        ok = server.handle({"action": "register_device", "role": "mesero",
+                            "device_name": "Moto 1"}, source="192.168.1.30")
+        assert ok["ok"] is True
+        bad = server.handle({"action": "register_device", "role": "x"},
+                            source="192.168.1.31")
+        assert bad["ok"] is False
+        devices = server.devices()
+        assert any(d["name"] == "Moto 1" and d["role"] == "mesero"
+                   for d in devices)
+
+    def test_tables_over_network(self, comandas, catalog_svc, bus, settings):
+        server = ComandaServer(comandas, catalog_svc, bus, settings)
+        added = server.handle({"action": "add_table", "name": "Terraza 1",
+                               "seats": 6})
+        assert added["ok"] is True and added["table"]["seats"] == 6
+        tables = server.handle({"action": "tables"})
+        assert tables["ok"] is True
+        assert any(t["name"] == "Terraza 1" for t in tables["tables"])
+
     def test_lan_ip_returns_string(self):
         ip = lan_ip()
         assert isinstance(ip, str) and len(ip) > 6

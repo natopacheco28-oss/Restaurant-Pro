@@ -209,10 +209,22 @@ CREATE TABLE IF NOT EXISTS comandas (
 CREATE INDEX IF NOT EXISTS idx_comandas_status ON comandas(status, id);
 """
 
+# --- v4: mesas del restaurante (compartidas con la APK Android) ----------
+SCHEMA_V4 = """
+CREATE TABLE IF NOT EXISTS dining_tables (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    seats      INTEGER NOT NULL DEFAULT 4,
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
     3: [SCHEMA_V3],
+    4: [SCHEMA_V4],
 }
 
 

@@ -96,15 +96,30 @@ class ComandaService:
     # ------------------------------------------------------------------
 
     def list_comandas(self, status: Optional[str] = None,
-                      limit: int = 100) -> list[dict]:
+                      limit: int = 100, since_id: int = 0,
+                      exclude_delivered: bool = False) -> list[dict]:
+        """Comandas ordenadas por folio.
+
+        `since_id` (polling de la APK cocina): solo comandas con id mayor.
+        `exclude_delivered`: oculta entregadas/canceladas (cocina activa).
+        """
         sql = "SELECT * FROM comandas"
+        clauses: list[str] = []
         params: list[Any] = []
         if status:
             if status not in STATUSES:
                 raise ComandaError(f"Estado inválido: {status}")
-            sql += " WHERE status = ?"
+            clauses.append("status = ?")
             params.append(status)
-        sql += " ORDER BY id DESC LIMIT ?"
+        if since_id:
+            clauses.append("id > ?")
+            params.append(int(since_id))
+        if exclude_delivered:
+            clauses.append(
+                "status IN ('pendiente', 'en_preparacion', 'lista')")
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY id ASC LIMIT ?"
         params.append(int(limit))
         return [self._decorate(dict(r)) for r in self.db.query(sql, params)]
 
@@ -136,6 +151,77 @@ class ComandaService:
         row["status_label"] = STATUS_LABELS.get(row.get("status", ""),
                                                 row.get("status"))
         return row
+
+    # ------------------------------------------------------------------
+    # Mesas del restaurante (compartidas PC ⇄ APK Android)
+    # La PC (esta app) administra; los roles MESERO y COCINA de la APK
+    # las leen para asignar y mostrar comandas por mesa.
+    # ------------------------------------------------------------------
+
+    def list_tables(self, only_active: bool = True) -> list[dict]:
+        sql = "SELECT * FROM dining_tables"
+        if only_active:
+            sql += " WHERE active = 1"
+        sql += " ORDER BY name COLLATE NOCASE"
+        return [dict(r) for r in self.db.query(sql)]
+
+    def add_table(self, name: str, seats: int = 4) -> dict:
+        name = str(name or "").strip()
+        if not name:
+            raise ComandaError("El nombre de la mesa no puede quedar vacío.")
+        dup = self.db.one(
+            "SELECT id FROM dining_tables WHERE name = ? COLLATE NOCASE", (name,))
+        if dup:
+            raise ComandaError(f"Ya existe una mesa llamada «{name}».")
+        try:
+            seats = max(1, int(seats or 1))
+        except (TypeError, ValueError):
+            seats = 4
+        self.db.execute(
+            "INSERT INTO dining_tables (name, seats) VALUES (?, ?)",
+            (name, seats))
+        row = self.db.one(
+            "SELECT * FROM dining_tables WHERE name = ? COLLATE NOCASE", (name,))
+        self.bus.comandasChanged.emit()
+        return dict(row)
+
+    def set_table(self, table_id: int, name: str = "",
+                  seats: Optional[int] = None,
+                  active: Optional[bool] = None) -> dict:
+        current = self.db.one(
+            "SELECT * FROM dining_tables WHERE id = ?", (int(table_id),))
+        if current is None:
+            raise ComandaError("La mesa no existe.")
+        new_name = (name or current["name"]).strip() or current["name"]
+        if seats is None:
+            seats = int(current["seats"])
+        if active is None:
+            active = bool(current["active"])
+        self.db.execute(
+            "UPDATE dining_tables SET name = ?, seats = ?, active = ? "
+            "WHERE id = ?",
+            (new_name, max(1, int(seats)), 1 if active else 0, int(table_id)))
+        self.bus.comandasChanged.emit()
+        row = self.db.one("SELECT * FROM dining_tables WHERE id = ?",
+                          (int(table_id),))
+        return dict(row)
+
+    def delete_table(self, table_id: int) -> None:
+        self.db.execute("DELETE FROM dining_tables WHERE id = ?",
+                        (int(table_id),))
+        self.bus.comandasChanged.emit()
+
+    def open_comandas_by_table(self) -> dict:
+        """Comandas activas agrupadas por mesa (PC/Caja las ve por mesa)."""
+        rows = self.db.query(
+            """
+            SELECT table_name, COUNT(*) AS n
+              FROM comandas
+             WHERE status IN ('pendiente', 'en_preparacion', 'lista')
+             GROUP BY table_name COLLATE NOCASE
+            """
+        )
+        return {str(r["table_name"] or "Sin mesa"): int(r["n"]) for r in rows}
 
     # ------------------------------------------------------------------
     # Transiciones de estado (flujo de cocina)

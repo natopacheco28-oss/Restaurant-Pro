@@ -19,6 +19,19 @@ Item {
             subtitle: Comandas.pendingCount + " pendientes · " +
                       Comandas.preparingCount + " en preparación · " +
                       Comandas.readyCount + " listas"
+            Text { text: "Mesa:"; Layout.alignment: Qt.AlignVCenter
+                   font.pixelSize: 12; color: T.textSec }
+            Combo {
+                id: tableFilter
+                Layout.preferredWidth: 150
+                Layout.alignment: Qt.AlignVCenter
+                model: ["Todas"].concat(
+                    Comandas.tables.rows.map(function (t) { return t.name }))
+                onActivated: function (idx) {
+                    Comandas.set_table_filter(idx === 0 ? "" :
+                                              Comandas.tables.rows[idx - 1].name)
+                }
+            }
             AppButton {
                 variant: "ghost"
                 iconText: "🔄"

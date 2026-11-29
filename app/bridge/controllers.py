@@ -18,6 +18,8 @@ from app.bridge.models import (
     CartModel,
     CategoriesModel,
     ComandasModel,
+    DevicesModel,
+    TablesModel,
     IngredientsModel,
     LotsModel,
     MovementsModel,
@@ -1256,6 +1258,9 @@ class ComandaController(_Base):
     def __init__(self, ctx, parent=None):
         super().__init__(ctx, parent)
         self._pending = ComandasModel(self)
+        self._tables = TablesModel(self)
+        self._devices = DevicesModel(self)
+        self._table_filter = ""
         self._counts = {"pendiente": 0, "en_preparacion": 0, "lista": 0,
                         "entregada": 0, "cancelada": 0}
         try:
@@ -1268,6 +1273,16 @@ class ComandaController(_Base):
     @Property(QObject, constant=True)
     def open_comandas(self):
         return self._pending
+
+    # --- mesas compartidas con la APK Android ---
+    @Property(QObject, constant=True)
+    def tables(self):
+        return self._tables
+
+    # --- dispositivos APK conectados (últimos 10 min) ---
+    @Property(QObject, constant=True)
+    def devices(self):
+        return self._devices
 
     pendingCount = Property(int, lambda self: int(self._counts.get("pendiente", 0)),
                             notify=dataChanged)
@@ -1284,12 +1299,46 @@ class ComandaController(_Base):
             for status in ("lista", "en_preparacion", "pendiente"):
                 rows.extend(self.ctx.comandas.list_comandas(status=status,
                                                             limit=60))
+            if self._table_filter:
+                rows = [r for r in rows
+                        if (r.get("table_name") or "")
+                        .lower() == self._table_filter.lower()]
             self._pending.set_rows(rows)
             self._counts = self.ctx.comandas.counts_by_status()
+            try:
+                self._tables.set_rows(self.ctx.comandas.list_tables())
+            except Exception:
+                self._tables.set_rows([])
+            server = getattr(self.ctx, "comanda_server", None)
+            if server is not None:
+                try:
+                    self._devices.set_rows(server.devices())
+                except Exception:
+                    self._devices.set_rows([])
         except Exception:
             self._pending.set_rows([])
         self.dataChanged.emit()
         self.networkCfgChanged.emit()
+
+    @Slot(str)
+    def set_table_filter(self, name: str) -> None:
+        """Cocina/Caja ven las comandas de UNA mesa ("" = todas)."""
+        self._table_filter = (name or "").strip()
+        self.refresh()
+
+    @Slot(str, int, result="QVariantMap")
+    def add_table(self, name: str, seats: int) -> dict:
+        payload = self.guarded(
+            lambda: self.ctx.comandas.add_table(name, seats), "Mesa creada")
+        self.refresh()
+        return payload
+
+    @Slot(int, result="QVariantMap")
+    def remove_table(self, table_id: int) -> dict:
+        payload = self.guarded(
+            lambda: self.ctx.comandas.delete_table(int(table_id)), "Mesa eliminada")
+        self.refresh()
+        return payload
 
     @Slot(str, result="QVariantMap")
     def create_comanda(self, payload: dict) -> dict:
