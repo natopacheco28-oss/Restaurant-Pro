@@ -334,3 +334,80 @@ class TestCustomersController:
         off = ctrl.set_active(cid, False)
         assert off["ok"] is True
         assert ctrl.customers.rowCount() == 0  # ocultos los inactivos
+
+
+class TestAutoRegisterAlways:
+    """El cliente se registra EN AUTOMÁTICO aunque los puntos estén
+    apagados (loyalty.enabled solo controla la acumulación)."""
+
+    @pytest.fixture()
+    def sales(self, db, bus, settings, customers):
+        from app.core.services.sales_service import SalesService
+
+        settings.update({"ticket.tax_rate": 0})
+        sales = SalesService(db, bus, settings, customers=customers)
+        sales.open_session(fund=0)  # caja abierta para cobrar
+        return sales
+
+    def test_checkout_text_customer_registers_with_loyalty_off(
+            self, sales, customers):
+        result = sales.checkout(
+            items=[{"name": "Comida", "unit_price": 300, "quantity": 1}],
+            order_type="mesa", payment_method="efectivo",
+            customer="  María automática  ")
+        rows = customers.list_customers(search="maría automática")
+        assert len(rows) == 1, "no se registró en automático"
+        sale = result["sale"]
+        assert sale["customer"] == "María automática"
+        assert sale["customer_id"] == rows[0]["id"]
+        assert sale["points_earned"] == 0  # acumulación apagada
+        assert result["loyalty"]["created"] is True
+
+    def test_checkout_text_customer_earns_points_with_loyalty_on(
+            self, sales, customers, settings):
+        settings.update({"loyalty.enabled": True})
+        result = sales.checkout(
+            items=[{"name": "Comida", "unit_price": 300, "quantity": 1}],
+            order_type="mesa", payment_method="efectivo",
+            customer="María automática")
+        loyalty = result["loyalty"]
+        assert loyalty["registered"] and loyalty["created"]
+        assert loyalty["earned"] == 3
+        assert result["sale"]["points_balance"] == 3
+
+    def test_reuses_same_customer_by_name(self, sales, customers):
+        first = sales.checkout(
+            items=[{"name": "X", "unit_price": 100, "quantity": 1}],
+            order_type="llevar", payment_method="efectivo",
+            customer="Cliente repetido")
+        second = sales.checkout(
+            items=[{"name": "X", "unit_price": 100, "quantity": 1}],
+            order_type="llevar", payment_method="efectivo",
+            customer="Cliente repetido")
+        rows = customers.list_customers(search="cliente repetido")
+        assert len(rows) == 1  # mismo cliente, no duplicado
+        assert first["sale"]["customer_id"] == second["sale"]["customer_id"]
+
+    def test_ticket_no_points_block_when_loyalty_off(
+            self, sales, customers, settings):
+        # Cliente CON puntos previos, loyalty apagada → ticket sin puntos
+        settings.update({"loyalty.enabled": True})
+        c = customers.register("Ana con puntos")
+        sales.checkout(
+            items=[{"name": "Comida", "unit_price": 400, "quantity": 1}],
+            order_type="mesa", payment_method="efectivo", customer_id=c["id"])
+        settings.update({"loyalty.enabled": False})
+        result = sales.checkout(
+            items=[{"name": "Comida", "unit_price": 400, "quantity": 1}],
+            order_type="mesa", payment_method="efectivo", customer_id=c["id"])
+        text = build_ticket_text(result["sale"], result["items"], settings)
+        assert "Puntos ganados" not in text, \
+            "con la función apagada el ticket NO muestra puntos"
+
+    def test_customer_still_linked_when_loyalty_off(self, sales, customers):
+        c = customers.register("Ana sin puntos")
+        result = sales.checkout(
+            items=[{"name": "X", "unit_price": 500, "quantity": 1}],
+            order_type="mesa", payment_method="efectivo", customer_id=c["id"])
+        assert result["sale"]["customer_id"] == c["id"]
+        assert result["sale"]["customer"] == "Ana sin puntos"

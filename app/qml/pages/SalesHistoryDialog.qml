@@ -29,33 +29,43 @@ C.Dialog {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: T.border }
         }
 
-        RowLayout {
+        // ANCHORS (no RowLayout): la tabla de ventas quedaba con 2 px de
+        // ancho porque el panel derecho se llevaba todo el espacio.
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.margins: 14
-            spacing: 14
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 14
+            Layout.bottomMargin: 14
 
             DataTable {
                 id: salesTable
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                anchors {
+                    left: parent.left; top: parent.top; bottom: parent.bottom
+                    right: rightPanel.left; rightMargin: 14
+                }
                 model: Pos.history
                 columns: [
                     { title: "Folio", role: "folio", w: 1, fmt: "int" },
                     { title: "Fecha", role: "datetime", w: 2.2 },
+                    { title: "Cliente", role: "customer", w: 1.8 },
                     { title: "Tipo", role: "order_type", w: 1.4 },
                     { title: "Método", role: "payment_method", w: 1.6 },
                     { title: "Total", role: "total", w: 1.4, fmt: "money", align: "right" }
                 ]
                 onRowClicked: function (index) {
-                    var folio = Pos.history.rows[index] ? Pos.history.rows[index].id : null
-                    if (folio !== null) Pos.load_sale_items(folio)
+                    var row = Pos.history.rows[index]
+                    if (row) Pos.load_sale_items(row.id)
                 }
             }
 
             ColumnLayout {
-                Layout.preferredWidth: 260
-                Layout.fillHeight: true
+                id: rightPanel
+                anchors {
+                    right: parent.right; top: parent.top; bottom: parent.bottom
+                }
+                width: 260
                 spacing: 8
 
                 Text { text: "Renglones"; font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
@@ -75,14 +85,24 @@ C.Dialog {
                     iconText: "🖨"
                     text: "Reimprimir"
                     onClicked: {
-                        var folio = Pos.history.rows[salesTable.currentRow]
-                                    ? Pos.history.rows[salesTable.currentRow].id : null
-                        if (folio === null) { Bridge.notify("Historial", "Selecciona una venta", "warning"); return }
-                        var r = Pos.reprint(folio)
+                        var row = Pos.history.rows[salesTable.currentRow]
+                        if (!row) { Bridge.notify("Historial", "Selecciona una venta", "warning"); return }
+                        var r = Pos.reprint(row.id)
                         Bridge.notify("Reimpresión", r.message || "", r.ok ? "success" : "error")
                     }
                 }
             }
+        }
+    }
+
+    onOpened: {
+        // Datos SIEMPRE frescos al abrir (la venta recién cobrada aparece)
+        Pos.refresh_history()
+        // Selecciona la venta más reciente para mostrar sus renglones
+        if (Pos.history.count > 0) {
+            salesTable.currentRow = 0
+            var row = Pos.history.rows[0]
+            if (row) Pos.load_sale_items(row.id)
         }
     }
 }

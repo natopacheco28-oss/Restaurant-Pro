@@ -169,10 +169,14 @@ def build_ticket_text(
     if sale.get("payment_method") == "efectivo":
         lines.append(_split_lr("Cambio", money(change, currency), width))
 
-    # --- Puntos de fidelidad (si la venta llevó cliente) ---
+    # --- Puntos de fidelidad (solo con la función activada) ---
     points_earned = int(sale.get("points_earned") or 0)
     points_balance = int(sale.get("points_balance") or 0)
-    if points_earned or points_balance:
+    try:
+        loyalty_on = bool(settings.get("loyalty.enabled", False))
+    except Exception:
+        loyalty_on = False
+    if loyalty_on and (points_earned or points_balance):
         lines.append(SEP_THIN * width)
         lines.append(_split_lr("Puntos ganados", f"+{points_earned}", width))
         lines.append(_split_lr("Balance de puntos", f"{points_balance} pts",

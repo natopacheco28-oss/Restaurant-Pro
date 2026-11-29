@@ -172,9 +172,18 @@ class SalesService:
             raise ValidationError("El pago en efectivo es menor que el total.")
         change = round(max(paid - total, 0.0), 2)
 
-        # Cliente de fidelidad (puntos): debe existir; su nombre queda en
-        # el campo "customer" del ticket si no se escribió uno manual.
+        # Cliente: se REGISTRA EN AUTOMÁTICO aunque los puntos estén
+        # apagados (loyalty.enabled solo controla la ACUMULACIÓN).
         customer_id = self._resolve_customer(customer_id)
+        customer_created = False
+        if customer_id == 0 and (customer or "").strip():
+            if self._customers is not None:
+                try:
+                    registered = self._customers.register(customer)
+                    customer_id = int(registered["id"])
+                    customer_created = True
+                except Exception:
+                    customer_id = 0
         customer_row = (self.db.one(
             "SELECT id, name FROM customers WHERE id = ?", (customer_id,))
             if customer_id else None)
@@ -240,11 +249,14 @@ class SalesService:
                         if result["is_low"]:
                             low_stock.append(result["ingredient_name"])
 
-        # Puntos de fidelidad (dentro de la MISMA transacción del cobro)
+        # Puntos de fidelidad (dentro de la MISMA transacción del cobro):
+        # la ACUMULACIÓN solo aplica con loyalty.enabled; el cliente se
+        # queda ligado a la venta en cualquier caso.
         loyalty: Optional[dict] = None
         if customer_id and self._customers is not None:
             loyalty = self._customers.award_for_sale(
                 self.db, sale_id, customer_id, total)
+            loyalty["created"] = customer_created
             if loyalty.get("registered"):
                 self.db.execute(
                     "UPDATE sales SET points_earned = ?, points_balance = ? "
