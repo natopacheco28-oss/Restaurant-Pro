@@ -57,7 +57,7 @@ C.Page {
             spacing: 4
             Repeater {
                 model: ["Restaurante", "Ticket", "Almacén", "Seguridad",
-                        "Meseros", "Cocina / Red", "Respaldos", "Acerca de"]
+                        "Personal", "Cocina / Red", "Respaldos", "Acerca de"]
                 delegate: AppButton {
                     variant: page.innerTab === index ? "primary" : "subtle"
                     text: modelData
@@ -464,21 +464,23 @@ C.Page {
                 }
             }
 
-            // ============ MESEROS (identidad para APK y ventas) ============
+            // ===== PERSONAL (usuarios mesero/cocina con PIN para la APK) =====
             Card {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                title: "Meseros — acceso e identidad"
+                title: "Personal — usuarios de la APK (meseros y cocina)"
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 10
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Registra a tus meseros: la APK los identifica " +
-                              "con su nombre y PIN (si lo tienen) al enviar " +
-                              "comandas, y al cobrar puedes escoger quién " +
-                              "atendió la orden — el ticket imprime su nombre."
+                        text: "Crea aquí los usuarios de la APK: cada mesero " +
+                              "envía sus comandas y cocina recibe las órdenes. " +
+                              "La APK detecta quiénes están dados de alta e " +
+                              "inicia sesión con nombre + PIN (funciona por " +
+                              "WiFi o Ethernet). Al cobrar escoges quién " +
+                              "atendió y el ticket imprime su nombre."
                         font.pixelSize: 12
                         color: T.textSec
                         wrapMode: Text.WordWrap
@@ -506,7 +508,7 @@ C.Page {
                         ColumnLayout {
                             id: pinCol
                             anchors {
-                                right: addBtn.left; rightMargin: 10
+                                right: roleCol.left; rightMargin: 10
                                 top: parent.top; bottom: parent.bottom
                             }
                             width: 170
@@ -520,16 +522,35 @@ C.Page {
                                 validator: IntValidator { bottom: 0; top: 999999 }
                             }
                         }
+                        ColumnLayout {
+                            id: roleCol
+                            anchors {
+                                right: addBtn.left; rightMargin: 10
+                                top: parent.top; bottom: parent.bottom
+                            }
+                            width: 130
+                            spacing: 4
+                            Text { text: "Rol"; font.pixelSize: 12; color: T.textSec }
+                            Combo {
+                                id: waiterRole
+                                objectName: "waiterRoleCombo"
+                                Layout.fillWidth: true
+                                model: ["Mesero", "Cocina"]
+                            }
+                        }
                         AppButton {
                             id: addBtn
                             anchors {
                                 right: parent.right; verticalCenter: parent.verticalCenter
                             }
-                            text: "＋ Agregar mesero"
+                            text: "＋ Agregar"
                             onClicked: {
                                 var r = Waiters.add_waiter(waiterName.text.trim(),
-                                                           waiterPin.text.trim())
-                                Bridge.notify("Meseros", r.message || "",
+                                                           waiterPin.text.trim(),
+                                                           waiterRole.currentIndex === 1
+                                                                   ? "cocina"
+                                                                   : "mesero")
+                                Bridge.notify("Personal", r.message || "",
                                               r.ok ? "success" : "error")
                                 if (r.ok) {
                                     waiterName.text = ""
@@ -540,7 +561,7 @@ C.Page {
                     }
 
                     Text {
-                        text: "Meseros registrados (" + Waiters.waiters.count + ")"
+                        text: "Personal registrado (" + Waiters.waiters.count + ")"
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                         color: T.text
@@ -552,18 +573,19 @@ C.Page {
                         Layout.fillHeight: true
                         model: Waiters.waiters
                         columns: [
-                            { title: "Mesero", role: "name", w: 2.6 },
-                            { title: "PIN", role: "has_pin", w: 1, type: "badge" },
-                            { title: "Activo", role: "active", w: 1, type: "badge" },
-                            { title: "", w: 1.1, type: "actions", act: "edit" },
-                            { title: "", w: 1.1, type: "actions", act: "delete" }
+                            { title: "Usuario", role: "name", w: 2.2 },
+                            { title: "Rol", role: "roleLabel", w: 1 },
+                            { title: "PIN", role: "has_pin", w: 0.9, type: "badge" },
+                            { title: "Activo", role: "active", w: 0.9, type: "badge" },
+                            { title: "", w: 1, type: "actions", act: "edit" },
+                            { title: "", w: 1, type: "actions", act: "delete" }
                         ]
                         onActionClicked: function (index, act) {
                             var row = Waiters.waiters.rows[index]
                             if (!row) return
                             if (act === "edit") {
                                 waiterEditDialog.openFor(row.id, row.name,
-                                                         row.has_pin)
+                                                         row.has_pin, row.role)
                             } else if (act === "delete") {
                                 waiterToggleDialog.openFor(row.id, row.name,
                                                            Number(row.active) === 1)
@@ -584,9 +606,11 @@ C.Page {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Los meseros (APK Android, en desarrollo) envían " +
-                              "sus comandas por la red WiFi a este PC y aparecen " +
-                              "en la página Cocina."
+                        text: "La APK inicia sesión con los usuarios que creas " +
+                              "en Ajustes → Personal: los meseros envían sus " +
+                              "comandas y cocina recibe las órdenes. Funciona " +
+                              "por WiFi o Ethernet (usa la IP de la red a la " +
+                              "que esté conectada la tablet)."
                         font.pixelSize: 12
                         color: T.textSec
                         wrapMode: Text.WordWrap
@@ -629,10 +653,15 @@ C.Page {
                                 Comandas.restart_server()
                             }
                         }
-                        Text { text: "IP de este PC (para la APK):"
+                        Text { text: "IPs de este PC (Ethernet/WiFi):"
                                font.pixelSize: 13; color: T.text }
                         Text {
-                            text: Comandas.networkCfg.ip
+                            text: {
+                                var ips = Comandas.networkCfg.ips
+                                return (ips && ips.length > 0)
+                                        ? ips.join("   ·   ")
+                                        : String(Comandas.networkCfg.ip)
+                            }
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             color: T.accent

@@ -5,9 +5,14 @@ meseros se conecta a ESTE PC (IP de la red local + puerto configurado en
 Ajustes → Cocina / Red) y puede:
 
     {"action": "ping"}                          → estado del servidor
+    {"action": "login", "role": "mesero|cocina", "user": "Ana", "pin": "1234"}
+                                                → inicia sesión el personal
+                                                  dado de alta en la PC
+    {"action": "waiters", "role": "…"}          → personal de alta (login APK)
     {"action": "menu"}                          → productos disponibles
-    {"action": "new_comanda", …}                → envía una comanda
-    {"action": "comandas", "status": "…"}       → lista comandas (estado)
+    {"action": "new_comanda", …}                → envía una comanda (mesero)
+    {"action": "comandas", "status": "…"}       → lista comandas (cocina lee
+                                                  las órdenes con polling)
 
 Respuesta: una línea JSON con {"ok": true|false, …}. Si se configura un
 PIN (Ajustes → Cocina / Red), toda petición debe incluir "token": el PIN.
@@ -249,11 +254,71 @@ class ComandaServer:
             return {"ok": True,
                     "message": f"Dispositivo registrado como {role}."}
 
+        if action == "login":
+            # INICIO DE SESIÓN DE LA APK: la PC valida si el usuario está
+            # dado de alta (rol mesero o cocina) y su PIN es correcto.
+            role = str(request.get("role") or "mesero").strip().lower()
+            if role not in ("mesero", "cocina"):
+                return {"ok": False,
+                        "message": "Rol inválido (usa «mesero» o «cocina»)."}
+            name = str(request.get("user") or request.get("waiter")
+                       or "").strip()
+            pin = str(request.get("pin") or "")
+            if self._waiters is None:
+                return {"ok": True, "user": {"id": 0, "name": name, "role": role},
+                        "message": "Acceso libre (PC sin personal registrado)."}
+            staff = self._waiters.list_waiters(only_active=True, role=role)
+            if not staff and not self._waiters.list_waiters(only_active=True):
+                # PC SIN personal registrado: acceso libre (compatibilidad).
+                user_name = name or ("Cocina" if role == "cocina" else "Mesero")
+                self._remember_device(source, role=role, name=user_name)
+                if role == "mesero" and name:
+                    with self._lock:
+                        self._devices.setdefault(source, {})["waiter"] = name
+                return {"ok": True, "user": {"id": 0, "name": user_name,
+                                             "role": role},
+                        "free_mode": True,
+                        "message": "No hay personal registrado en la PC: "
+                                   "acceso libre (modo compatibilidad)."}
+            if not staff:
+                return {"ok": False, "message":
+                        f"No hay personal de {role} registrado en la PC "
+                        f"(créalo en Ajustes → Personal)."}
+            if not name:
+                return {"ok": False, "message":
+                        "Escribe tu nombre de usuario para entrar."}
+            found = self._waiters.verify(name, pin, role=role)
+            if found is None:
+                other = self._waiters.verify(name, pin)
+                if other is not None:
+                    return {"ok": False, "message":
+                            f"«{other['name']}» está registrado como "
+                            f"{other['role']}, no como {role}."}
+                if self._waiters.name_exists(name):
+                    return {"ok": False, "message": "PIN incorrecto."}
+                return {"ok": False, "message":
+                        "Usuario no registrado en la PC "
+                        "(dalo de alta en Ajustes → Personal)."}
+            with self._lock:
+                device = self._devices.setdefault(source, {})
+                device["role"] = role
+                device["name"] = found["name"]
+                if role == "mesero":
+                    device["waiter"] = found["name"]
+            return {"ok": True,
+                    "user": {"id": int(found["id"]), "name": found["name"],
+                             "role": role},
+                    "message": f"¡Bienvenido, {found['name']}!"}
+
         if action == "waiters" and self._waiters is not None:
-            # Catálogo de meseros para el login/selector de la APK
-            rows = self._waiters.list_waiters(only_active=True)
+            # Catálogo del personal para el login/selector de la APK.
+            role = str(request.get("role") or "").strip().lower() or None
+            if role not in (None, "mesero", "cocina"):
+                role = None
+            rows = self._waiters.list_waiters(only_active=True, role=role)
             return {"ok": True, "waiters": [
                 {"id": w["id"], "name": w["name"],
+                 "role": str(w.get("role") or "mesero"),
                  "needs_pin": bool(w.get("has_pin"))} for w in rows]}
 
         if action == "ping":
@@ -407,6 +472,30 @@ class ComandaServer:
                     "message": f"Mesa «{row['name']}» actualizada."}
 
         return {"ok": False, "message": f"Acción desconocida: {action or '(vacía)'}"}
+
+
+def lan_ips() -> list[str]:
+    """IPv4 locales (Ethernet, WiFi, …) para mostrar en Ajustes.
+
+    El servidor escucha en 0.0.0.0, así que la APK puede conectarse por
+    CUALQUIER red disponible; aquí listamos todas las direcciones.
+    """
+    ips: list[str] = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None,
+                                       socket.AF_INET):
+            ip = str(info[4][0])
+            if ip and not ip.startswith("127.") and ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    try:
+        primary = lan_ip()
+    except Exception:
+        primary = ""
+    if primary and not primary.startswith("127.") and primary not in ips:
+        ips.insert(0, primary)
+    return ips or ["127.0.0.1"]
 
 
 def lan_ip() -> str:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+import unicodedata
 from typing import Any, Optional
 
 from app.signals import SignalBus
@@ -18,8 +19,23 @@ class WaiterError(ValueError):
     """Datos de mesero inválidos."""
 
 
+ROLES = ("mesero", "cocina")
+ROLE_LABELS = {"mesero": "Mesero", "cocina": "Cocina"}
+
+
 def _pin_digest(salt: str, pin: str) -> str:
     return hashlib.sha256((str(salt) + str(pin)).encode("utf-8")).hexdigest()
+
+
+def norm_name(name: str) -> str:
+    """Nombre comparable: sin acentos, minúsculas, espacios colapsados.
+
+    Así la APK coincide aunque escriban «JOSE» por «José» o «ana lopez»
+    por «Ana López».
+    """
+    text = unicodedata.normalize("NFD", str(name or ""))
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return " ".join(text.casefold().split())
 
 
 class WaiterService:
@@ -31,13 +47,20 @@ class WaiterService:
 
     # -- consultas -------------------------------------------------------
 
-    def list_waiters(self, only_active: bool = False) -> list[dict]:
+    def list_waiters(self, only_active: bool = False,
+                     role: Optional[str] = None) -> list[dict]:
         sql = "SELECT * FROM waiters"
+        cond = []
         if only_active:
-            sql += " WHERE active = 1"
+            cond.append("active = 1")
+        if role is not None:
+            cond.append("role = ?")
+        if cond:
+            sql += " WHERE " + " AND ".join(cond)
         sql += " ORDER BY name COLLATE NOCASE"
+        params = tuple([role] if role is not None else [])
         rows = []
-        for r in self.db.query(sql):
+        for r in self.db.query(sql, params):
             row = dict(r)
             row["has_pin"] = bool(row.get("pin_hash"))
             row.pop("pin_hash", None)
@@ -64,46 +87,49 @@ class WaiterService:
 
     # -- mutaciones ------------------------------------------------------
 
-    def add_waiter(self, name: str, pin: str = "") -> dict:
+    def add_waiter(self, name: str, pin: str = "",
+                   role: str = "mesero") -> dict:
         name = str(name or "").strip()
         if len(name) < 2:
-            raise WaiterError("El nombre del mesero necesita al menos "
+            raise WaiterError("El nombre del personal necesita al menos "
                               "2 caracteres.")
-        dup = self.db.one(
-            "SELECT id FROM waiters WHERE name = ? COLLATE NOCASE", (name,))
-        if dup:
-            raise WaiterError(f"Ya existe un mesero llamado «{name}».")
+        role = str(role or "mesero").strip().lower()
+        if role not in ROLES:
+            raise WaiterError("El rol debe ser «mesero» o «cocina».")
+        if self._norm_dup(name):
+            raise WaiterError(f"Ya existe un personal llamado «{name}».")
         pin = str(pin or "").strip()
         self._validate_pin(pin)
         salt = secrets.token_hex(8)
         pin_hash = _pin_digest(salt, pin) if pin else ""
         self.db.execute(
-            "INSERT INTO waiters (name, pin_hash, pin_salt) VALUES (?, ?, ?)",
-            (name, pin_hash, salt))
+            "INSERT INTO waiters (name, pin_hash, pin_salt, role) "
+            "VALUES (?, ?, ?, ?)", (name, pin_hash, salt, role))
         self.bus.waitersChanged.emit()
         row = self.db.one(
             "SELECT * FROM waiters WHERE name = ? COLLATE NOCASE", (name,))
         return self._clean(dict(row) if row else {})
 
     def set_waiter(self, waiter_id: int, name: Optional[str] = None,
-                   active: Optional[bool] = None) -> dict:
+                   active: Optional[bool] = None,
+                   role: Optional[str] = None) -> dict:
         row = self.db.one("SELECT * FROM waiters WHERE id = ?",
                           (int(waiter_id),))
         if row is None:
-            raise WaiterError(f"No existe el mesero #{waiter_id}.")
+            raise WaiterError(f"No existe el personal #{waiter_id}.")
         new_name = str(row["name"] if name is None else name).strip()
         if len(new_name) < 2:
-            raise WaiterError("El nombre del mesero necesita al menos "
+            raise WaiterError("El nombre del personal necesita al menos "
                               "2 caracteres.")
-        dup = self.db.one(
-            "SELECT id FROM waiters WHERE name = ? COLLATE NOCASE AND id != ?",
-            (new_name, int(waiter_id)))
-        if dup:
-            raise WaiterError(f"Ya existe un mesero llamado «{new_name}».")
+        new_role = str(row["role"] if role is None else role).strip().lower()
+        if new_role not in ROLES:
+            raise WaiterError("El rol debe ser «mesero» o «cocina».")
+        if self._norm_dup(new_name, exclude_id=int(waiter_id)):
+            raise WaiterError(f"Ya existe un personal llamado «{new_name}».")
         new_active = int(row["active"]) if active is None else (1 if active else 0)
         self.db.execute(
-            "UPDATE waiters SET name = ?, active = ? WHERE id = ?",
-            (new_name, new_active, int(waiter_id)))
+            "UPDATE waiters SET name = ?, active = ?, role = ? WHERE id = ?",
+            (new_name, new_active, new_role, int(waiter_id)))
         self.bus.waitersChanged.emit()
         return self.get_waiter(waiter_id)
 
@@ -120,30 +146,52 @@ class WaiterService:
 
     # -- verificación (APK) ----------------------------------------------
 
-    def verify(self, name: str, pin: str = "") -> Optional[dict]:
-        """Mesero ACTIVO cuyo nombre coincide y cuyo PIN (si tiene) es válido."""
+    def verify(self, name: str, pin: str = "",
+               role: Optional[str] = None) -> Optional[dict]:
+        """Personal ACTIVO cuyo nombre coincide y cuyo PIN (si tiene) vale.
+
+        Con `role`, además exige que su rol coincida (login de la APK).
+        """
         name = str(name or "").strip()
         if not name:
             return None
-        row = self.db.one(
-            "SELECT * FROM waiters WHERE name = ? COLLATE NOCASE AND active = 1",
-            (name,))
+        row = None
+        for candidate in self.db.query("SELECT * FROM waiters WHERE active = 1"):
+            if norm_name(candidate["name"]) == norm_name(name):
+                row = candidate
+                break
         if row is None:
             return None
         if row["pin_hash"]:
             digest = _pin_digest(row["pin_salt"], str(pin or ""))
             if not secrets.compare_digest(digest, str(row["pin_hash"])):
                 return None
+        if role is not None and str(row["role"] or "mesero") != role:
+            return None
         result = dict(row)
         result.pop("pin_hash", None)
         result.pop("pin_salt", None)
         return result
 
     def name_exists(self, name: str) -> bool:
-        row = self.db.one(
-            "SELECT id FROM waiters WHERE name = ? COLLATE NOCASE AND active = 1",
-            (str(name or "").strip(),))
-        return row is not None
+        """¿Hay personal ACTIVO cuyo nombre coincida (sin acentos/caso)?"""
+        wanted = norm_name(name)
+        if not wanted:
+            return False
+        for row in self.db.query("SELECT name FROM waiters WHERE active = 1"):
+            if norm_name(row["name"]) == wanted:
+                return True
+        return False
+
+    def _norm_dup(self, name: str, exclude_id: int = 0) -> bool:
+        """Nombre ya usado por OTRO personal (activo o no)."""
+        wanted = norm_name(name)
+        for row in self.db.query("SELECT id, name FROM waiters"):
+            if int(row["id"]) == int(exclude_id):
+                continue
+            if norm_name(row["name"]) == wanted:
+                return True
+        return False
 
     # -- helpers ---------------------------------------------------------
 

@@ -37,7 +37,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Cliente de comandas")
     parser.add_argument("host", help="IP del PC principal")
     parser.add_argument("action",
-                        choices=["ping", "menu", "comanda", "comandas"])
+                        choices=["ping", "login", "personal", "menu",
+                                 "comanda", "comandas"])
     parser.add_argument("--puerto", type=int, default=DEFAULT_PORT)
     parser.add_argument("--pin", default="")
     parser.add_argument("--mesero", default="Mesero")
@@ -45,6 +46,11 @@ def main() -> int:
                         help="ID del mesero registrado (Ajustes → Meseros)")
     parser.add_argument("--mesero-pin", default="",
                         help="PIN del mesero (si lo tiene)")
+    parser.add_argument("--rol", default="mesero",
+                        choices=["mesero", "cocina"],
+                        help="Rol para login/personal (mesero o cocina)")
+    parser.add_argument("--nombre", default="",
+                        help="Nombre de usuario para login")
     parser.add_argument("--mesa", default="Mesa 1")
     parser.add_argument("--item", action="append", default=[],
                         help="Producto (repetible)")
@@ -57,6 +63,11 @@ def main() -> int:
 
     if args.action == "ping":
         payload = {"action": "ping"}
+    elif args.action == "login":
+        payload = {"action": "login", "role": args.rol,
+                   "user": args.nombre, "pin": args.pin}
+    elif args.action == "personal":
+        payload = {"action": "waiters", "role": args.rol}
     elif args.action == "menu":
         payload = {"action": "menu"}
     elif args.action == "comandas":

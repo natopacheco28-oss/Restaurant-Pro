@@ -180,9 +180,10 @@ class ComandasModel(TableModel):
 
 
 class WaitersModel(TableModel):
-    """Meseros para combos/selectores (id, name, active, has_pin)."""
+    """Personal (meseros y cocina) para tablas/selectores."""
     def __init__(self, parent=None):
-        super().__init__(["id", "name", "active", "has_pin", "label"], parent)
+        super().__init__(["id", "name", "role", "roleLabel", "active",
+                          "has_pin", "label"], parent)
 
 
 class CustomersModel(TableModel):
