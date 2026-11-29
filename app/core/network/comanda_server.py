@@ -38,6 +38,8 @@ class ComandaServer:
         self.received_count = 0
         # Dispositivos APK conectados: ip → {role, name, last_seen}
         self._devices: dict[str, dict] = {}
+        # Hook opcional: la PC notifica en vivo cada comanda nueva
+        self.on_new_comanda = None
 
     # ------------------------------------------------------------------
     # Ciclo de vida
@@ -253,6 +255,14 @@ class ComandaServer:
                 device=source,
             )
             self.received_count += 1
+            if self.on_new_comanda is not None:
+                try:
+                    self.on_new_comanda({
+                        "folio": payload["folio"], "id": payload["id"],
+                        "table": payload.get("table_name", ""),
+                        "waiter": payload.get("waiter", "")})
+                except Exception:
+                    pass
             return {"ok": True, "folio": payload["folio"], "id": payload["id"],
                     "message": f"Comanda #{payload['folio']} recibida en cocina."}
 

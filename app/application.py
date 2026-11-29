@@ -23,6 +23,7 @@ from qfluentwidgets import Theme, setTheme, setThemeColor
 
 from app.core.backup import BackupManager
 from app.core.database import Database
+from app.core.licensing import LicenseStore, LicensingService
 from app.core.migrations import run_migrations
 from app.core.paths import (
     app_base_dir,
@@ -31,6 +32,7 @@ from app.core.paths import (
     ensure_directories,
     icon_asset_path,
     is_base_dir_writable,
+    license_file,
     logs_dir,
     security_file,
 )
@@ -142,6 +144,9 @@ def build_context() -> None:
     catalog = CatalogService(db, bus)
     comanda_server = ComandaServer(comandas, catalog, bus, settings)
 
+    # Licencia local vinculada por HWID (inicio de sesión sin internet)
+    licensing = LicensingService(LicenseStore(license_file()))
+
     init_context(
         settings=settings,
         db=db,
@@ -157,6 +162,7 @@ def build_context() -> None:
         stats=StatsService(db, settings),
         comandas=comandas,
     )
+    ctx.licensing = licensing
     ctx.comanda_server = comanda_server
     if comanda_server.enabled:
         comanda_server.start()
