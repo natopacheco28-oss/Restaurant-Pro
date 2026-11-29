@@ -36,6 +36,8 @@ class ComandaServer:
         self._running = threading.Event()
         self._lock = threading.Lock()
         self.received_count = 0
+        # Dispositivos APK conectados: ip → {role, name, last_seen}
+        self._devices: dict[str, dict] = {}
 
     # ------------------------------------------------------------------
     # Ciclo de vida
@@ -171,18 +173,62 @@ class ComandaServer:
     # Protocolo
     # ------------------------------------------------------------------
 
+    def devices(self) -> list[dict]:
+        """Dispositivos APK vistos en los últimos 10 minutos."""
+        import time
+
+        now = time.time()
+        with self._lock:
+            rows = [
+                {"ip": ip, "role": d["role"], "name": d["name"],
+                 "last_seen": d["last_seen"]}
+                for ip, d in self._devices.items()
+                if now - d["last_seen"] < 600
+            ]
+        rows.sort(key=lambda d: d["name"])
+        return rows
+
+    def _remember_device(self, source: str, role: str = "", name: str = "") -> None:
+        import time
+
+        if not source:
+            return
+        with self._lock:
+            known = self._devices.get(source, {})
+            self._devices[source] = {
+                "role": role or known.get("role", ""),
+                "name": name or known.get("name", ""),
+                "last_seen": time.time(),
+            }
+
     def handle(self, request: dict, source: str = "") -> dict:
-        """Procesa una petición del protocolo (útil también para tests)."""
+        """Procesa una petición del protocolo (útil también para tests).
+
+        Roles de la APK: «mesero» envía comandas y gestiona mesas;
+        «cocina» las recibe/avanza. La PC administra el menú y la BD.
+        """
         action = str(request.get("action") or "")
         token = str(request.get("token") or "").strip()
         expected = self._token()
         if expected and token != expected:
             return {"ok": False, "message": "PIN incorrecto."}
+        self._remember_device(source, str(request.get("role") or ""),
+                              str(request.get("device_name") or ""))
+
+        if action == "register_device":
+            # La APK se presenta al abrir (rol: mesero | cocina)
+            role = str(request.get("role") or "")
+            if role not in ("mesero", "cocina"):
+                return {"ok": False,
+                        "message": "Rol inválido (usa «mesero» o «cocina»)."}
+            return {"ok": True,
+                    "message": f"Dispositivo registrado como {role}."}
 
         if action == "ping":
             from app.version import APP_VERSION  # noqa: PLC0415
 
-            return {"ok": True, "app": "Restaurante Pro", "version": APP_VERSION}
+            return {"ok": True, "app": "Restaurante Pro", "version": APP_VERSION,
+                    "role": str(request.get("role") or "")}
 
         if action == "menu":
             products = []
@@ -193,6 +239,10 @@ class ComandaServer:
                     "price": row["price"], "category": row.get("category_name", ""),
                 })
             return {"ok": True, "products": products}
+
+        if action == "categories":
+            rows = self._catalog.category_options()
+            return {"ok": True, "categories": rows}
 
         if action == "new_comanda":
             payload = self._service.create_comanda(
@@ -207,9 +257,42 @@ class ComandaServer:
                     "message": f"Comanda #{payload['folio']} recibida en cocina."}
 
         if action == "comandas":
+            # Polling: APK cocina pide nuevas comandas con since_id y
+            # exclude_delivered; mesero consulta sus comandas activas.
             status = str(request.get("status") or "") or None
-            comandas = self._service.list_comandas(status=status, limit=50)
+            comandas = self._service.list_comandas(
+                status=status, limit=80,
+                since_id=int(request.get("since_id") or 0),
+                exclude_delivered=bool(request.get("exclude_delivered")))
             return {"ok": True, "comandas": comandas}
+
+        if action == "set_status":
+            payload = self._service.set_status(
+                int(request.get("id") or 0), str(request.get("status") or ""))
+            return {"ok": True, "folio": payload["folio"],
+                    "status": payload["status"],
+                    "message": f"Comanda #{payload['folio']} → "
+                               f"{payload['status_label']}."}
+
+        if action == "tables":
+            return {"ok": True,
+                    "tables": self._service.list_tables(only_active=True)}
+
+        if action == "add_table":
+            row = self._service.add_table(
+                str(request.get("name") or ""),
+                seats=int(request.get("seats") or 4))
+            return {"ok": True, "table": row,
+                    "message": f"Mesa «{row['name']}» creada."}
+
+        if action == "set_table":
+            row = self._service.set_table(
+                int(request.get("id") or 0),
+                name=str(request.get("name") or "") or None,
+                seats=request.get("seats"),
+                active=request.get("active"))
+            return {"ok": True, "table": row,
+                    "message": f"Mesa «{row['name']}» actualizada."}
 
         return {"ok": False, "message": f"Acción desconocida: {action or '(vacía)'}"}
 

@@ -504,17 +504,125 @@ C.Page {
                         }
                     }
 
+                    // ---------- dispositivos APK conectados ----------
+                    Text { text: "Dispositivos APK conectados (últimos 10 min)"
+                           font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: Comandas.devices.count === 0
+                        text: "Aún no se conecta ningún equipo. Cuando la APK " +
+                              "(Android) se abra y elija su rol, aparecerá aquí."
+                        font.pixelSize: 12; color: T.textSec
+                        wrapMode: Text.WordWrap
+                    }
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(Comandas.devices.count * 26, 78)
+                        visible: Comandas.devices.count > 0
+                        clip: true
+                        model: Comandas.devices
+                        delegate: RowLayout {
+                            width: parent.width
+                            spacing: 12
+                            Text { text: model.role ? model.role.toUpperCase() : "?"
+                                   font.pixelSize: 11; font.weight: Font.DemiBold
+                                   color: model.role === "mesero" ? T.accent : T.success
+                                   Layout.preferredWidth: 70 }
+                            Text { text: model.name || "(sin nombre)"
+                                   font.pixelSize: 12; color: T.text
+                                   Layout.preferredWidth: 140 }
+                            Text { text: model.ip
+                                   font.pixelSize: 12; color: T.textSec }
+                        }
+                    }
+
+                    // ---------- mesas compartidas ----------
+                    Text { text: "Mesas del restaurante (compartidas con la APK)"
+                           font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Field {
+                            id: newTableName
+                            Layout.preferredWidth: 170
+                            placeholderOverride: "Nombre de mesa"
+                        }
+                        Field {
+                            id: newTableSeats
+                            Layout.preferredWidth: 60
+                            validator: IntValidator { bottom: 1; top: 30 }
+                            text: "4"
+                        }
+                        AppButton {
+                            iconText: "＋"
+                            text: "Agregar mesa"
+                            enabled: newTableName.text.trim().length > 0
+                            onClicked: {
+                                var r = Comandas.add_table(
+                                    newTableName.text.trim(),
+                                    parseInt(newTableSeats.text || "4"))
+                                Bridge.notify("Mesas", r.message || "",
+                                              r.ok ? "success" : "error")
+                                if (r.ok) newTableName.text = ""
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: Comandas.tables.count + " mesas"
+                            font.pixelSize: 12; color: T.textSec
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(Comandas.tables.count * 30, 132)
+                        clip: true
+                        model: Comandas.tables
+                        delegate: RowLayout {
+                            width: parent.width
+                            spacing: 10
+                            Rectangle {
+                                width: 26; height: 26; radius: 13
+                                color: T.accent; opacity: 0.12
+                                Text { anchors.centerIn: parent; text: model.id
+                                       font.pixelSize: 11; color: T.accent }
+                            }
+                            Text { text: model.name; font.pixelSize: 13
+                                   font.weight: Font.DemiBold; color: T.text
+                                   Layout.preferredWidth: 150 }
+                            Text { text: model.seats + " lugares"
+                                   font.pixelSize: 12; color: T.textSec }
+                            IconButton {
+                                width: 24; height: 24; glyph: "🗑"
+                                tip: "Eliminar mesa"
+                                glyphColor: T.danger
+                                onClicked: Comandas.remove_table(model.id)
+                            }
+                        }
+                    }
+
                     Text {
                         Layout.fillWidth: true
                         text: "Protocolo para la APK (JSON una línea por petición, " +
-                              "puerto configurable):\n" +
-                              "{\"action\": \"ping\"}\n" +
-                              "{\"action\": \"menu\"}\n" +
-                              "{\"action\": \"new_comanda\", \"waiter\": \"Juan\", " +
-                              "\"table\": \"Mesa 5\", \"items\": [{\"name\": " +
-                              "\"Tacos\", \"qty\": 2, \"note\": \"sin cebolla\"}]}\n" +
-                              "{\"action\": \"comandas\", \"status\": " +
-                              "\"pendiente\"}"
+                              "puerto configurable). Al abrir, la APK elige su rol " +
+                              "— «mesero» envía comandas y gestiona mesas; «cocina» " +
+                              "las recibe y avanza. El MENÚ se administra solo desde " +
+                              "esta PC y la APK lo lee (acción menu):\n" +
+                              "{\"action\": \"register_device\", \"role\": " +
+                              "\"mesero|cocina\", \"device_name\": \"Moto 1\"}\n" +
+                              "{\"action\": \"ping\", \"role\": \"mesero\"}\n" +
+                              "{\"action\": \"menu\"}  /  {\"action\": " +
+                              "\"categories\"}\n" +
+                              "{\"action\": \"tables\"}  /  {\"action\": " +
+                              "\"add_table\", \"name\": \"Mesa 6\", \"seats\": 4}\n" +
+                              "{\"action\": \"new_comanda\", \"role\": " +
+                              "\"mesero\", \"waiter\": \"Juan\", \"table\": " +
+                              "\"Mesa 5\", \"items\": [{\"name\": \"Tacos\", " +
+                              "\"qty\": 2, \"note\": \"sin cebolla\"}]}\n" +
+                              "{\"action\": \"comandas\", \"role\": \"cocina\", " +
+                              "\"since_id\": 0, \"exclude_delivered\": true}\n" +
+                              "{\"action\": \"set_status\", \"id\": 3, " +
+                              "\"status\": \"en_preparacion|lista|entregada\"}"
                         font.pixelSize: 11
                         font.family: "Consolas"
                         color: T.textSec
@@ -569,18 +677,33 @@ C.Page {
                 title: "Acerca de"
                 ColumnLayout {
                     anchors.fill: parent
-                    spacing: 8
-                    Text { text: "Restaurant Pro " + Bridge.app_version()
-                           font.pixelSize: 16; font.weight: Font.Bold; color: T.text }
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Punto de venta y administración para restaurantes.\n" +
-                              "Interfaz QML (Qt Quick) · Python + SQLite · ESC/POS.\n" +
-                              "Datos en la carpeta «data» junto al programa; respaldos en «backups»."
-                        font.pixelSize: 12
-                        color: T.textSec
-                        wrapMode: Text.WordWrap
+                    spacing: 10
+
+                    Item { Layout.fillHeight: true }
+                    Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
+                           text: "Restaurante Pro V" + Bridge.app_version()
+                           font.pixelSize: 22; font.weight: Font.Bold; color: T.text }
+                    Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
+                           text: "Software administrador de restaurantes"
+                           font.pixelSize: 14; color: T.textSec }
+                    Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
+                           text: "Desarrollado por Nathanael Pacheco"
+                           font.pixelSize: 13; color: T.textSec }
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 6
+                        WhatsAppIcon { width: 15; height: 15 }
+                        Text {
+                            text: "Contáctanos al 986-110-7921 para soporte " +
+                                  "técnico o desarrollo de aplicaciones a tu medida"
+                            font.pixelSize: 13; color: T.text
+                        }
                     }
+                    Text { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
+                           text: "Datos en la carpeta «data» junto al programa; " +
+                                 "respaldos en «backups»."
+                           font.pixelSize: 11; color: T.textSec }
                     Item { Layout.fillHeight: true }
                 }
             }
