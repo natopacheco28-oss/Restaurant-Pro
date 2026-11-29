@@ -34,7 +34,7 @@ C.Page {
                 variant: "ghost"
                 iconText: "🧾"
                 text: "Comanda  (F2)"
-                onClicked: comandaDialog.open()
+                onClicked: comandaDialog.openDialog()
             }
             AppButton {
                 iconText: "💵"
@@ -241,7 +241,7 @@ C.Page {
                         Layout.fillHeight: true
                         clip: true
                         spacing: 4
-                        model: Pos.cart_model
+                        model: Pos.cart
                         boundsBehavior: Flickable.StopAtBounds
                         C.ScrollBar.vertical: C.ScrollBar {}
 

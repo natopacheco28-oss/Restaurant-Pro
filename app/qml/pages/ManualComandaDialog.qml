@@ -16,10 +16,32 @@ C.Dialog {
         itemModel.append({ name: "", qty: 1, note: "" })
     }
 
+    function _addCatalogProduct() {
+        var row = Catalog.products.rows[catalogPick.currentIndex]
+        if (!row) {
+            Bridge.notify("Comanda", "Elige un producto del catálogo.", "error")
+            return
+        }
+        var qty = parseInt(catalogQty.text || "1") || 1
+        itemModel.append({ name: row.name, qty: qty, note: "" })
+        catalogPick.currentIndex = -1
+        catalogQty.text = "1"
+    }
+
     onAboutToShow: {
         waiterInput.text = ""
         tableInput.text = ""
         noteInput.text = ""
+        selectedCustomerId = 0
+        selectedCustomerPoints = 0
+        clientCombo.currentIndex = -1
+        newClientName.text = ""
+        newClientPhone.text = ""
+        newClientArea.visible = false
+        if (SettingsCtl.loyaltyEnabled) Clients.refresh()
+        catalogPick.currentIndex = -1
+        catalogQty.text = "1"
+        if (typeof Catalog !== "undefined") Catalog.refresh()
         itemModel.clear()
         _addRow()
         _addRow()
@@ -37,14 +59,51 @@ C.Dialog {
                 Layout.preferredWidth: 1
                 spacing: 4
                 Text { text: "Mesero"; font.pixelSize: 12; color: T.textSec }
-                Field { id: waiterInput; Layout.fillWidth: true }
+                Field { id: waiterInput; objectName: "manualWaiter"; Layout.fillWidth: true }
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 spacing: 4
                 Text { text: "Mesa"; font.pixelSize: 12; color: T.textSec }
-                Field { id: tableInput; Layout.fillWidth: true }
+                Field { id: tableInput; objectName: "manualTable"; Layout.fillWidth: true }
+            }
+        }
+
+        // ── Producto del catálogo (igual que la APK de mesero) ──
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 3
+                spacing: 4
+                Text { text: "Producto del catálogo"; font.pixelSize: 12; color: T.textSec }
+                Combo {
+                    id: catalogPick
+                    objectName: "catalogPick"
+                    Layout.fillWidth: true
+                    model: Catalog.products
+                    textRole: "name"
+                    placeholderText: "Elige del menú…"
+                }
+            }
+            ColumnLayout {
+                Layout.preferredWidth: 56
+                spacing: 4
+                Text { text: "Cant."; font.pixelSize: 12; color: T.textSec }
+                Field {
+                    id: catalogQty
+                    objectName: "catalogQty"
+                    Layout.fillWidth: true
+                    text: "1"
+                    validator: IntValidator { bottom: 1; top: 99 }
+                }
+            }
+            AppButton {
+                Layout.alignment: Qt.AlignBottom
+                text: "＋ Agregar"
+                onClicked: dialog._addCatalogProduct()
             }
         }
 
@@ -75,7 +134,7 @@ C.Dialog {
         AppButton {
             variant: "ghost"
             iconText: "＋"
-            text: "Agregar producto"
+            text: "Concepto libre (escribir nombre)"
             onClicked: dialog._addRow()
         }
 
