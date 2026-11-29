@@ -57,7 +57,7 @@ C.Page {
             spacing: 4
             Repeater {
                 model: ["Restaurante", "Ticket", "Almacén", "Seguridad",
-                        "Cocina / Red", "Respaldos", "Acerca de"]
+                        "Meseros", "Cocina / Red", "Respaldos", "Acerca de"]
                 delegate: AppButton {
                     variant: page.innerTab === index ? "primary" : "subtle"
                     text: modelData
@@ -464,6 +464,115 @@ C.Page {
                 }
             }
 
+            // ============ MESEROS (identidad para APK y ventas) ============
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                title: "Meseros — acceso e identidad"
+                ColumnLayout {
+                    anchors.fill: parent
+                    spacing: 10
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Registra a tus meseros: la APK los identifica " +
+                              "con su nombre y PIN (si lo tienen) al enviar " +
+                              "comandas, y al cobrar puedes escoger quién " +
+                              "atendió la orden — el ticket imprime su nombre."
+                        font.pixelSize: 12
+                        color: T.textSec
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Item {
+                        Layout.fillWidth: true
+                        implicitHeight: 62
+
+                        ColumnLayout {
+                            id: nameCol
+                            anchors {
+                                left: parent.left; top: parent.top; bottom: parent.bottom
+                                right: pinCol.left; rightMargin: 10
+                            }
+                            spacing: 4
+                            Text { text: "Nombre del mesero"; font.pixelSize: 12; color: T.textSec }
+                            Field {
+                                id: waiterName
+                                objectName: "waiterNameField"
+                                Layout.fillWidth: true
+                                placeholderOverride: "Ej. Ana López"
+                            }
+                        }
+                        ColumnLayout {
+                            id: pinCol
+                            anchors {
+                                right: addBtn.left; rightMargin: 10
+                                top: parent.top; bottom: parent.bottom
+                            }
+                            width: 170
+                            spacing: 4
+                            Text { text: "PIN (opcional, 4–6 dígitos)"; font.pixelSize: 12; color: T.textSec }
+                            Field {
+                                id: waiterPin
+                                objectName: "waiterPinField"
+                                Layout.fillWidth: true
+                                placeholderOverride: "Ej. 1234"
+                                validator: IntValidator { bottom: 0; top: 999999 }
+                            }
+                        }
+                        AppButton {
+                            id: addBtn
+                            anchors {
+                                right: parent.right; verticalCenter: parent.verticalCenter
+                            }
+                            text: "＋ Agregar mesero"
+                            onClicked: {
+                                var r = Waiters.add_waiter(waiterName.text.trim(),
+                                                           waiterPin.text.trim())
+                                Bridge.notify("Meseros", r.message || "",
+                                              r.ok ? "success" : "error")
+                                if (r.ok) {
+                                    waiterName.text = ""
+                                    waiterPin.text = ""
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Meseros registrados (" + Waiters.waiters.count + ")"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        color: T.text
+                    }
+
+                    DataTable {
+                        id: waitersTable
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        model: Waiters.waiters
+                        columns: [
+                            { title: "Mesero", role: "name", w: 2.6 },
+                            { title: "PIN", role: "has_pin", w: 1, type: "badge" },
+                            { title: "Activo", role: "active", w: 1, type: "badge" },
+                            { title: "", w: 1.1, type: "actions", act: "edit" },
+                            { title: "", w: 1.1, type: "actions", act: "delete" }
+                        ]
+                        onActionClicked: function (index, act) {
+                            var row = Waiters.waiters.rows[index]
+                            if (!row) return
+                            if (act === "edit") {
+                                waiterEditDialog.openFor(row.id, row.name,
+                                                         row.has_pin)
+                            } else if (act === "delete") {
+                                waiterToggleDialog.openFor(row.id, row.name,
+                                                           Number(row.active) === 1)
+                            }
+                        }
+                    }
+                }
+            }
+
             // ============ COCINA / RED (comandas de meseros) ============
             Card {
                 Layout.fillWidth: true
@@ -780,5 +889,27 @@ C.Page {
         id: logoFileDialog
         nameFilters: ["Imágenes (*.png *.jpg *.jpeg *.bmp *.webp *.ico)"]
         onAccepted: Bridge.set_logo(selectedFile.toString())
+    }
+
+    WaiterEditDialog { id: waiterEditDialog }
+    ConfirmDialog {
+        id: waiterToggleDialog
+        property int targetId: 0
+        property bool toActive: false
+        function openFor(id, name, active) {
+            targetId = id
+            toActive = active
+            message = active
+                    ? ("Desactivar a «" + name + "»: no podrá identificarse " +
+                       "en la APK ni aparecer en los selectores. ¿Continuar?")
+                    : ("Activar a «" + name + "»: volverá a aparecer en la " +
+                       "APK y en los selectores. ¿Continuar?")
+            open()
+        }
+        onConfirmed: {
+            var r = Waiters.set_active(targetId, !toActive)
+            Bridge.notify("Meseros", r.message || "",
+                          r.ok ? "success" : "error")
+        }
     }
 }

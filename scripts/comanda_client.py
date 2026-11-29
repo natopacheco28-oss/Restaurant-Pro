@@ -41,6 +41,10 @@ def main() -> int:
     parser.add_argument("--puerto", type=int, default=DEFAULT_PORT)
     parser.add_argument("--pin", default="")
     parser.add_argument("--mesero", default="Mesero")
+    parser.add_argument("--mesero-id", type=int, default=0,
+                        help="ID del mesero registrado (Ajustes → Meseros)")
+    parser.add_argument("--mesero-pin", default="",
+                        help="PIN del mesero (si lo tiene)")
     parser.add_argument("--mesa", default="Mesa 1")
     parser.add_argument("--item", action="append", default=[],
                         help="Producto (repetible)")
@@ -69,6 +73,7 @@ def main() -> int:
         if not items:
             items = [{"name": "Prueba de comanda", "qty": 1, "note": ""}]
         payload = {"action": "new_comanda", "waiter": args.mesero,
+                   "waiter_id": args.mesero_id, "pin": args.mesero_pin,
                    "table": args.mesa, "note": args.nota_mesa, "items": items}
 
     try:

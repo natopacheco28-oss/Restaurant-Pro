@@ -30,6 +30,7 @@ class AppContext:
     comanda_server: Optional[object] = None
     licensing: Optional[object] = None
     customers: Optional[object] = None
+    waiters: Optional[object] = None
 
 
 # Instancia global (rellenada por app.application.init_context)
@@ -39,7 +40,7 @@ ctx = AppContext()
 def init_context(settings, db, bus, security, backup, printer,
                  catalog, inventory, shopping, alerts,
                  sales, stats, comandas=None,
-                 licensing=None, customers=None) -> AppContext:
+                 licensing=None, customers=None, waiters=None) -> AppContext:
     """Registra los servicios en el contexto global."""
     ctx.settings = settings
     ctx.db = db
@@ -56,4 +57,5 @@ def init_context(settings, db, bus, security, backup, printer,
     ctx.comandas = comandas
     ctx.licensing = licensing
     ctx.customers = customers
+    ctx.waiters = waiters
     return ctx

@@ -19,6 +19,7 @@ from app.bridge.models import (
     CategoriesModel,
     ComandasModel,
     CustomersModel,
+    WaitersModel,
     DevicesModel,
     TablesModel,
     IngredientsModel,
@@ -1402,6 +1403,7 @@ class ComandaController(_Base):
                 note=str(payload.get("note") or ""),
                 device="PC",
                 customer_id=int(payload.get("customer_id") or 0),
+                waiter_id=int(payload.get("waiter_id") or 0),
             )
             return {"folio": created["folio"],
                     "message": f"Comanda #{created['folio']} enviada a cocina."}
@@ -1471,6 +1473,109 @@ class ComandaController(_Base):
         self.networkCfgChanged.emit()
         self.dataChanged.emit()
         return payload
+
+
+class WaitersController(_Base):
+    """Meseros del restaurante (Ajustes → Meseros).
+
+    La APK identifica al mesero por nombre + PIN; las comandas y las
+    ventas guardan QUIÉN atendió y el ticket lo imprime.
+    """
+
+    listChanged = Signal()
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(ctx, parent)
+        self._waiters = WaitersModel(self)
+        try:
+            ctx.bus.waitersChanged.connect(self.refresh)
+        except Exception:
+            pass
+        self.refresh()
+
+    def _get_waiters(self) -> QObject:
+        return self._waiters
+
+    waiters = Property(QObject, _get_waiters, notify=listChanged)
+
+    @Slot()
+    def refresh(self) -> None:
+        service = getattr(self.ctx, "waiters", None)
+        rows = []
+        if service is not None:
+            for w in service.list_waiters():
+                rows.append({
+                    "id": int(w["id"]),
+                    "name": str(w["name"]),
+                    "active": int(w.get("active") or 0),
+                    "has_pin": bool(w.get("has_pin")),
+                    "label": w["name"] + (" (sin acceso — inactivo)"
+                                          if not int(w.get("active") or 0)
+                                          else ""),
+                })
+        self._waiters.set_rows(rows)
+        self.listChanged.emit()
+
+    @Slot(str, str, result="QVariantMap")
+    def add_waiter(self, name: str, pin: str = "") -> dict:
+        service = getattr(self.ctx, "waiters", None)
+        if service is None:
+            return _fail("Meseros no disponibles")
+        try:
+            waiter = service.add_waiter(name, pin)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(waiter=waiter,
+                   message=f"Mesero «{waiter['name']}» registrado.")
+
+    @Slot(int, str, result="QVariantMap")
+    def rename_waiter(self, waiter_id: int, name: str) -> dict:
+        service = getattr(self.ctx, "waiters", None)
+        if service is None:
+            return _fail("Meseros no disponibles")
+        try:
+            waiter = service.set_waiter(waiter_id, name=name)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(waiter=waiter, message="Nombre actualizado.")
+
+    @Slot(int, bool, result="QVariantMap")
+    def set_active(self, waiter_id: int, active: bool) -> dict:
+        service = getattr(self.ctx, "waiters", None)
+        if service is None:
+            return _fail("Meseros no disponibles")
+        try:
+            waiter = service.set_waiter(waiter_id, active=active)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(waiter=waiter,
+                   message=f"Mesero «{waiter['name']}» "
+                           f"{'activado' if active else 'desactivado'}.")
+
+    @Slot(int, str, result="QVariantMap")
+    def set_pin(self, waiter_id: int, pin: str) -> dict:
+        service = getattr(self.ctx, "waiters", None)
+        if service is None:
+            return _fail("Meseros no disponibles")
+        try:
+            waiter = service.set_pin(waiter_id, pin)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(waiter=waiter,
+                   message="PIN del mesero actualizado "
+                           "(4–6 dígitos).")
+
+    @Slot(int, result="QVariantMap")
+    def waiter_at(self, index: int) -> dict:
+        if 0 <= int(index) < self._waiters.rowCount():
+            row = self._waiters.rows[int(index)]
+            return _ok(id=int(row["id"]), name=row["name"],
+                       has_pin=bool(row["has_pin"]))
+        return _ok(id=0, name="", has_pin=False)
 
 
 class CustomersController(_Base):
@@ -1859,13 +1964,14 @@ class Bridge(_Base):
         self.comandas = ComandaController(ctx, self)
         self.licensing = LicensingController(ctx, self)
         self.clients = CustomersController(ctx, self)
+        self.waiters = WaitersController(ctx, self)
         # El branding (nombre/logo en la barra principal) se refresca con
         # cualquier cambio de ajustes hecho desde QML.
         self.settings.settingsChanged.connect(self.bridge._refresh_branding)
         self._all = [
             self.bridge, self.theme, self.pos, self.catalog, self.inventory,
             self.stats, self.settings, self.security, self.alerts,
-            self.comandas, self.licensing, self.clients,
+            self.comandas, self.licensing, self.clients, self.waiters,
         ]
         self._connect_bus()
         self._register(engine)
@@ -1898,6 +2004,7 @@ class Bridge(_Base):
         context.setContextProperty("Comandas", self.comandas)
         context.setContextProperty("License", self.licensing)
         context.setContextProperty("Clients", self.clients)
+        context.setContextProperty("Waiters", self.waiters)
 
 
 def install(ctx, engine) -> Bridge:

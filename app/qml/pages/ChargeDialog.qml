@@ -38,6 +38,18 @@ C.Dialog {
         return isNaN(v) ? 0 : v
     }
 
+
+    function _waiterRows() {
+        var out = []
+        var rws = Waiters.waiters.rows
+        for (var i = 0; i < rws.length; i++) {
+            var r = rws[i]
+            if (Number(r.active) !== 1) continue
+            out.push({ id: r.id, label: r.name, text: r.name, search: "" })
+        }
+        return out
+    }
+
     function _clientRows() {
         var out = []
         var rws = Clients.customers.rows
@@ -155,14 +167,19 @@ C.Dialog {
             }
         }
 
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: 8
-            Field {
-                id: waiterInput
+            spacing: 4
+            Text {
+                text: "Mesero que atendió (elige o escribe)"
+                font.pixelSize: 12; color: T.textSec
+            }
+            SuggestField {
+                id: waiterField
                 objectName: "chargeWaiter"
                 Layout.fillWidth: true
-                placeholderOverride: "Mesero (opcional)"
+                placeholderText: "Ej. Ana… (opcional)"
+                rows: dialog._waiterRows()
             }
         }
         Field {
@@ -193,7 +210,7 @@ C.Dialog {
             paid: paidInput.text.length > 0 ? Number(paidInput.text) : null,
             customer: clientField.text.trim(),
             customer_id: clientField.pickedId,
-            waiter: waiterInput.text,
+            waiter: waiterField.text.trim(),
             note: noteInput.text,
             print_ticket: printCheck.checked
         })

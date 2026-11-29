@@ -179,6 +179,12 @@ class ComandasModel(TableModel):
             parent)
 
 
+class WaitersModel(TableModel):
+    """Meseros para combos/selectores (id, name, active, has_pin)."""
+    def __init__(self, parent=None):
+        super().__init__(["id", "name", "active", "has_pin", "label"], parent)
+
+
 class CustomersModel(TableModel):
     """Clientes con puntos de fidelidad (combo de comanda/cobro)."""
     def __init__(self, parent=None):
