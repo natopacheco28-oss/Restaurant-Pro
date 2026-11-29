@@ -413,6 +413,54 @@ C.Page {
                             onClicked: changePwDialog.open()
                         }
                     }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 1
+                        color: T.border
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Puntos de fidelidad"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        color: T.text
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Por cada $100 de compra el cliente gana 1 punto " +
+                              "(1 punto = $1). El cliente se registra en " +
+                              "automático al crear la comanda o al cobrar; el " +
+                              "ticket muestra cuántos puntos ganó y su balance."
+                        font.pixelSize: 12
+                        color: T.textSec
+                        wrapMode: Text.WordWrap
+                    }
+                    RowLayout {
+                        spacing: 10
+                        AppButton {
+                            id: loyaltyToggle
+                            property bool on: SettingsCtl.loyaltyEnabled
+                            text: on ? "ACTIVADO — apagar" : "APAGADO — activar"
+                            variant: on ? "primary" : "subtle"
+                            onClicked: {
+                                var nuevo = !loyaltyToggle.on
+                                SettingsCtl.set("loyalty.enabled", nuevo)
+                                Bridge.notify("Puntos de fidelidad",
+                                    nuevo ? "Activado: cada $100 de compra = 1 punto ($1)."
+                                          : "Desactivado: no se acumulan puntos.",
+                                    "success")
+                            }
+                        }
+                        Text {
+                            text: SettingsCtl.loyaltyEnabled
+                                  ? "● Los puntos se acumulan ahora"
+                                  : "○ Sin acumulación de puntos"
+                            font.pixelSize: 12
+                            color: SettingsCtl.loyaltyEnabled ? T.success : T.textSec
+                        }
+                    }
                 }
             }
 

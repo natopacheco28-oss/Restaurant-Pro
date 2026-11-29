@@ -26,11 +26,13 @@ class ComandaServer:
     """Servidor TCP en hilo propio; emite `bus.comandasChanged` al recibir."""
 
     def __init__(self, comanda_service: Any, catalog_service: Any,
-                 bus: Any, settings: Any) -> None:
+                 bus: Any, settings: Any,
+                 customer_service: Any = None) -> None:
         self._service = comanda_service
         self._catalog = catalog_service
         self._bus = bus
         self._settings = settings
+        self._customers = customer_service  # puntos de fidelidad (opcional)
         self._server: Optional[socket.socket] = None
         self._thread: Optional[threading.Thread] = None
         self._running = threading.Event()
@@ -247,12 +249,36 @@ class ComandaServer:
             return {"ok": True, "categories": rows}
 
         if action == "new_comanda":
+            # Cliente de fidelidad: la APK envía customer_id o
+            # {"customer": {"name", "phone"}} y se registra en automático.
+            customer_id = 0
+            if self._customers is not None:
+                raw_customer = request.get("customer")
+                try:
+                    customer_id = int(request.get("customer_id") or 0)
+                except (TypeError, ValueError):
+                    customer_id = 0
+                if isinstance(raw_customer, dict):
+                    name = str(raw_customer.get("name") or "").strip()
+                    if name:
+                        try:
+                            registered = self._customers.register(
+                                name, str(raw_customer.get("phone") or ""))
+                            customer_id = int(registered["id"])
+                        except Exception:
+                            customer_id = 0
+                elif customer_id:
+                    try:
+                        self._customers.get_customer(customer_id)
+                    except Exception:
+                        customer_id = 0
             payload = self._service.create_comanda(
                 items=list(request.get("items") or []),
                 waiter=str(request.get("waiter") or ""),
                 table_name=str(request.get("table") or ""),
                 note=str(request.get("note") or ""),
                 device=source,
+                customer_id=customer_id,
             )
             self.received_count += 1
             if self.on_new_comanda is not None:
@@ -260,11 +286,26 @@ class ComandaServer:
                     self.on_new_comanda({
                         "folio": payload["folio"], "id": payload["id"],
                         "table": payload.get("table_name", ""),
-                        "waiter": payload.get("waiter", "")})
+                        "waiter": payload.get("waiter", ""),
+                        "customer": payload.get("customer_name", "")})
                 except Exception:
                     pass
-            return {"ok": True, "folio": payload["folio"], "id": payload["id"],
-                    "message": f"Comanda #{payload['folio']} recibida en cocina."}
+            response = {"ok": True, "folio": payload["folio"],
+                        "id": payload["id"],
+                        "message": f"Comanda #{payload['folio']} recibida en cocina."}
+            if payload.get("customer_name"):
+                response["customer"] = {
+                    "id": int(payload.get("customer_id") or 0),
+                    "name": payload.get("customer_name", ""),
+                    "points": int(payload.get("customer_points") or 0)}
+            return response
+
+        if action == "customers" and self._customers is not None:
+            rows = self._customers.list_customers(
+                search=str(request.get("search") or ""))
+            return {"ok": True, "customers": [
+                {"id": r["id"], "name": r["name"], "phone": r["phone"],
+                 "points": int(r["points"] or 0)} for r in rows]}
 
         if action == "comandas":
             # Polling: APK cocina pide nuevas comandas con since_id y

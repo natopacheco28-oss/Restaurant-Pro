@@ -13,6 +13,9 @@ C.Dialog {
     property real discountAmount: 0
     property real tipAmount: 0
 
+    property int selectedCustomerId: 0
+    property int selectedCustomerPoints: 0
+
     function openDialog(total, discount, tip) {
         totalText = total
         discountAmount = discount
@@ -21,9 +24,23 @@ C.Dialog {
         customerInput.text = ""
         waiterInput.text = ""
         noteInput.text = ""
+        selectedCustomerId = 0
+        selectedCustomerPoints = 0
+        clientCombo.currentIndex = -1
+        newClientName.text = ""
+        newClientPhone.text = ""
+        newClientArea.visible = false
         printCheck.checked = true
+        if (SettingsCtl.loyaltyEnabled) Clients.refresh()
         open()
         paidInput.forceActiveFocus()
+    }
+
+    function _pickClient() {
+        var c = Clients.customer_at(clientCombo.currentIndex)
+        selectedCustomerId = c.id || 0
+        selectedCustomerPoints = c.points || 0
+        customerInput.text = c.id ? c.name : ""
     }
 
     function _num(text) {
@@ -48,6 +65,7 @@ C.Dialog {
             Text { text: "Recibido"; font.pixelSize: 12; color: T.textSec }
             Field {
                 id: paidInput
+                objectName: "paidInput"
                 Layout.fillWidth: true
                 placeholderOverride: "Monto entregado por el cliente"
                 validator: DoubleValidator { bottom: 0; decimals: 2 }
@@ -81,6 +99,85 @@ C.Dialog {
             Field { id: customerInput; Layout.fillWidth: true; placeholderOverride: "Cliente (opcional)" }
             Field { id: waiterInput; Layout.fillWidth: true; placeholderOverride: "Mesero (opcional)" }
         }
+
+        // ===== Cliente con puntos de fidelidad (Ajustes → Seguridad) =====
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: SettingsCtl.loyaltyEnabled
+            spacing: 6
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Text { text: "Cliente (puntos de fidelidad)"; font.pixelSize: 12; color: T.textSec }
+                Combo {
+                    id: clientCombo
+                    objectName: "clientCombo"
+                    Layout.fillWidth: true
+                    model: Clients.customers
+                    textRole: "label"
+                    placeholderText: "Sin cliente"
+                    onActivated: dialog._pickClient()
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: dialog.selectedCustomerId > 0
+                text: "👤 " + Clients.customer_at(clientCombo.currentIndex).name +
+                      " · " + dialog.selectedCustomerPoints + " pts · ganará ≈ " +
+                      Math.floor(dialog._num(dialog.totalText) / 100) + " pts con esta venta"
+                font.pixelSize: 12
+                color: T.success
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                AppButton {
+                    id: newClientBtn
+                    variant: "ghost"
+                    text: newClientArea.visible ? "Cancelar registro" : "＋ Registrar cliente nuevo"
+                    onClicked: {
+                        newClientArea.visible = !newClientArea.visible
+                        if (newClientArea.visible) newClientName.forceActiveFocus()
+                    }
+                }
+            }
+            RowLayout {
+                id: newClientArea
+                objectName: "newClientArea"
+                Layout.fillWidth: true
+                visible: false
+                spacing: 6
+                Field {
+                    id: newClientName
+                    objectName: "newClientName"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 2
+                    placeholderOverride: "Nombre del cliente"
+                }
+                Field {
+                    id: newClientPhone
+                    objectName: "newClientPhone"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    placeholderOverride: "Teléfono"
+                }
+                AppButton {
+                    text: "Registrar"
+                    onClicked: {
+                        var r = Clients.register(newClientName.text, newClientPhone.text)
+                        Bridge.notify("Cliente", r.message || "", r.ok ? "success" : "error")
+                        if (r.ok) {
+                            Clients.refresh()
+                            newClientArea.visible = false
+                            newClientName.text = ""
+                            newClientPhone.text = ""
+                        }
+                    }
+                }
+            }
+        }
+
         Field { id: noteInput; Layout.fillWidth: true; placeholderOverride: "Nota de la venta (opcional)" }
 
         C.CheckBox {
@@ -103,12 +200,17 @@ C.Dialog {
             tip: dialog.tipAmount,
             paid: paidInput.text.length > 0 ? Number(paidInput.text) : null,
             customer: customerInput.text,
+            customer_id: SettingsCtl.loyaltyEnabled ? dialog.selectedCustomerId : 0,
             waiter: waiterInput.text,
             note: noteInput.text,
             print_ticket: printCheck.checked
         })
         if (r.ok) {
             Bridge.notify("Venta cobrada", r.message || "", "success")
+            if (r.loyalty)
+                Bridge.notify("Puntos de fidelidad",
+                    r.loyalty.name + ": ganó " + r.loyalty.earned +
+                    " pts · Balance: " + r.loyalty.balance + " pts", "success")
             if (r.low_stock && r.low_stock.length > 0)
                 Bridge.notify("Stock bajo", r.low_stock, "warning")
         } else {

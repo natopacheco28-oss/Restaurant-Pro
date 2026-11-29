@@ -22,4 +22,5 @@ class SignalBus(QObject):
     cashSessionChanged = Signal()     # caja: apertura / cierre de caja
     settingsChanged = Signal()        # ajustes: configuración modificada
     comandasChanged = Signal()        # cocina: comandas de meseros (red)
+    customersChanged = Signal()       # fidelidad: clientes y puntos
     editModeChanged = Signal(bool)    # seguridad: modo edición on/off

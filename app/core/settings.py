@@ -43,6 +43,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "port": 5510,
         "token": "",             # PIN opcional que debe enviar la APK
     },
+    "loyalty": {
+        "enabled": False,        # puntos de fidelidad (Ajustes → Seguridad)
+        "pesos_per_point": 100,  # cada $100 de compra = 1 punto
+        "point_value": 1,        # 1 punto = $1 peso
+    },
     "ui": {
         # SOLO existe el tema claro (se fuerza en application.py). La clave
         # "theme" se conserva por compatibilidad con configuraciones viejas

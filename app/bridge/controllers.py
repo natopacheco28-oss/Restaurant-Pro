@@ -18,6 +18,7 @@ from app.bridge.models import (
     CartModel,
     CategoriesModel,
     ComandasModel,
+    CustomersModel,
     DevicesModel,
     TablesModel,
     IngredientsModel,
@@ -400,6 +401,10 @@ class PosController(_Base):
         customer = str(args.get("customer") or "")
         waiter = str(args.get("waiter") or "")
         note = str(args.get("note") or "")
+        try:
+            customer_id = int(args.get("customer_id") or 0)
+        except (TypeError, ValueError):
+            customer_id = 0
         do_print = bool(args.get("print_ticket") or False)
 
         if discount_type == "percent":
@@ -418,18 +423,26 @@ class PosController(_Base):
                 waiter=waiter,
                 customer=customer,
                 note=note,
+                customer_id=customer_id,
             )
             self._cart_data.clear()
             self._refresh_cart()
             self.refresh_history()
             self.refresh_cash()
-            return {
+            payload = {
                 "folio": result["sale"]["folio"],
                 "change": float(result["sale"]["change"]),
                 "total": float(result["sale"]["total"]),
                 "sale_id": result["sale"]["id"],
                 "low_stock": ", ".join(result["low_stock"]),
             }
+            loyalty = result.get("loyalty")
+            if loyalty and loyalty.get("registered"):
+                payload["loyalty"] = {
+                    "name": loyalty.get("name", ""),
+                    "earned": int(loyalty.get("earned", 0)),
+                    "balance": int(loyalty.get("balance", 0))}
+            return payload
 
         payload = self.guarded(run)
         if payload.get("ok"):
@@ -1097,6 +1110,15 @@ class SettingsController(_Base):
         self.refresh_printers()
         self.refresh_backups()
 
+    def _get_loyalty(self) -> bool:
+        try:
+            return bool(self.ctx.settings.get("loyalty.enabled", False))
+        except Exception:
+            return False
+
+    # Puntos de fidelidad (Ajustes → Seguridad): lectura en vivo para QML
+    loyaltyEnabled = Property(bool, _get_loyalty, notify=settingsChanged)
+
     @Property(QObject, constant=True)
     def printers(self):
         return self._printers
@@ -1366,6 +1388,7 @@ class ComandaController(_Base):
                 table_name=str(payload.get("table") or ""),
                 note=str(payload.get("note") or ""),
                 device="PC",
+                customer_id=int(payload.get("customer_id") or 0),
             )
             return {"folio": created["folio"],
                     "message": f"Comanda #{created['folio']} enviada a cocina."}
@@ -1435,6 +1458,107 @@ class ComandaController(_Base):
         self.networkCfgChanged.emit()
         self.dataChanged.emit()
         return payload
+
+
+class CustomersController(_Base):
+    """Clientes y puntos de fidelidad (1 punto por cada $100 = $1).
+
+    Los clientes se registran en automático al crear una comanda o al
+    cobrar; cada compra suma puntos y el ticket los imprime. La opción se
+    enciende/apaga en Ajustes → Seguridad.
+    """
+
+    listChanged = Signal()
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(ctx, parent)
+        self._customers = CustomersModel(self)
+        try:
+            ctx.bus.customersChanged.connect(self.refresh)
+        except Exception:
+            pass
+        self.refresh()
+
+    def _get_customers(self) -> QObject:
+        return self._customers
+
+    customers = Property(QObject, _get_customers, notify=listChanged)
+
+    def _get_enabled(self) -> bool:
+        try:
+            return bool(self.ctx.settings.get("loyalty.enabled", False))
+        except Exception:
+            return False
+
+    enabled = Property(bool, _get_enabled, notify=listChanged)
+
+    @Slot(str)
+    def refresh(self, search: str = "") -> None:
+        service = getattr(self.ctx, "customers", None)
+        rows = []
+        if service is not None:
+            for r in service.list_customers(search=search):
+                label = r["name"]
+                if r.get("phone"):
+                    label += f" ({r['phone']})"
+                label += f" — {int(r['points'] or 0)} pts"
+                rows.append({
+                    "id": int(r["id"]), "name": r["name"],
+                    "phone": str(r.get("phone") or ""),
+                    "points": int(r["points"] or 0),
+                    "active": int(r.get("active") or 0),
+                    "visits": int(r.get("visits") or 0),
+                    "label": label})
+        self._customers.set_rows(rows)
+        self.listChanged.emit()
+
+    @Slot(str, str, result="QVariantMap")
+    def register(self, name: str, phone: str) -> dict:
+        service = getattr(self.ctx, "customers", None)
+        if service is None:
+            return _fail("Clientes no disponibles")
+        try:
+            customer = service.register(name, phone)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(customer=customer,
+                   message=f"Cliente «{customer['name']}» registrado "
+                           f"({int(customer['points'] or 0)} pts).")
+
+    @Slot(int, result="QVariantMap")
+    def customer_at(self, index: int) -> dict:
+        """Cliente del modelo por índice (para el combo de comanda/cobro)."""
+        if 0 <= int(index) < self._customers.rowCount():
+            row = self._customers.rows[int(index)]
+            return _ok(id=int(row["id"]), name=row["name"],
+                       phone=row["phone"], points=int(row["points"]))
+        return _ok(id=0, name="", phone="", points=0)
+
+    @Slot(int, bool, result="QVariantMap")
+    def set_active(self, customer_id: int, active: bool) -> dict:
+        service = getattr(self.ctx, "customers", None)
+        if service is None:
+            return _fail("Clientes no disponibles")
+        try:
+            customer = service.set_active(customer_id, active)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(customer=customer,
+                   message=f"Cliente «{customer['name']}» "
+                           f"{'activado' if active else 'desactivado'}.")
+
+    @Slot(int, result="QVariantList")
+    def points_history(self, customer_id: int) -> list:
+        service = getattr(self.ctx, "customers", None)
+        if service is None:
+            return []
+        rows = service.points_history(customer_id)
+        return [{"delta": int(r["delta"]), "balance": int(r["balance"]),
+                 "concept": r.get("concept", ""),
+                 "created_at": r.get("created_at", ""),
+                 "sale_folio": r.get("sale_folio") or 0} for r in rows]
 
 
 class LicensingController(_Base):
@@ -1721,13 +1845,14 @@ class Bridge(_Base):
         self.alerts = AlertsController(ctx, self)
         self.comandas = ComandaController(ctx, self)
         self.licensing = LicensingController(ctx, self)
+        self.clients = CustomersController(ctx, self)
         # El branding (nombre/logo en la barra principal) se refresca con
         # cualquier cambio de ajustes hecho desde QML.
         self.settings.settingsChanged.connect(self.bridge._refresh_branding)
         self._all = [
             self.bridge, self.theme, self.pos, self.catalog, self.inventory,
             self.stats, self.settings, self.security, self.alerts,
-            self.comandas, self.licensing,
+            self.comandas, self.licensing, self.clients,
         ]
         self._connect_bus()
         self._register(engine)
@@ -1759,6 +1884,7 @@ class Bridge(_Base):
         context.setContextProperty("Alerts", self.alerts)
         context.setContextProperty("Comandas", self.comandas)
         context.setContextProperty("License", self.licensing)
+        context.setContextProperty("Clients", self.clients)
 
 
 def install(ctx, engine) -> Bridge:
