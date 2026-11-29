@@ -23,10 +23,12 @@ PAYMENT_METHODS = {"efectivo": "Efectivo", "tarjeta": "Tarjeta", "transferencia"
 class SalesService:
     """Operaciones de la caja registradora."""
 
-    def __init__(self, db: Database, bus: SignalBus, settings):
+    def __init__(self, db: Database, bus: SignalBus, settings,
+                 customers=None):
         self.db = db
         self.bus = bus
         self.settings = settings  # SettingsManager (lee ticket.tax_rate, etc.)
+        self._customers = customers  # CustomerService (puntos de fidelidad)
 
     # ==================================================================
     # Sesiones de caja
@@ -132,6 +134,7 @@ class SalesService:
         waiter: str = "",
         customer: str = "",
         note: str = "",
+        customer_id: int = 0,
     ) -> dict:
         """Registra la venta, descuenta inventario y devuelve el comprobante.
 
@@ -169,6 +172,15 @@ class SalesService:
             raise ValidationError("El pago en efectivo es menor que el total.")
         change = round(max(paid - total, 0.0), 2)
 
+        # Cliente de fidelidad (puntos): debe existir; su nombre queda en
+        # el campo "customer" del ticket si no se escribió uno manual.
+        customer_id = self._resolve_customer(customer_id)
+        customer_row = (self.db.one(
+            "SELECT id, name FROM customers WHERE id = ?", (customer_id,))
+            if customer_id else None)
+        if customer_row and not (customer or "").strip():
+            customer = str(customer_row["name"])
+
         low_stock: list[str] = []
         with self.db.transaction():
             # Folio consecutivo dentro de la transacción (sin carreras)
@@ -178,18 +190,18 @@ class SalesService:
                 INSERT INTO sales
                     (folio, order_type, payment_method, subtotal, discount, tax,
                      tip, total, paid, change, waiter, customer, note,
-                     cash_session_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     cash_session_id, customer_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     folio, order_type, payment_method, subtotal, discount, tax,
                     tip, total, paid, change, (waiter or "").strip() or None,
                     (customer or "").strip() or None, (note or "").strip() or None,
-                    session["id"],
+                    session["id"], customer_id or None,
                 ),
             )
             # Partidas de la venta
-            for item in items:
+            for item in items:  # noqa: E501
                 self.db.execute(
                     """
                     INSERT INTO sale_items
@@ -228,15 +240,41 @@ class SalesService:
                         if result["is_low"]:
                             low_stock.append(result["ingredient_name"])
 
+        # Puntos de fidelidad (dentro de la MISMA transacción del cobro)
+        loyalty: Optional[dict] = None
+        if customer_id and self._customers is not None:
+            loyalty = self._customers.award_for_sale(
+                self.db, sale_id, customer_id, total)
+            if loyalty.get("registered"):
+                self.db.execute(
+                    "UPDATE sales SET points_earned = ?, points_balance = ? "
+                    "WHERE id = ?",
+                    (int(loyalty.get("earned", 0)),
+                     int(loyalty.get("balance", 0)), sale_id))
+
         self.bus.salesChanged.emit()
         self.bus.ingredientsChanged.emit()
         self.bus.movementsChanged.emit()
+        if loyalty and loyalty.get("registered"):
+            self.bus.customersChanged.emit()
 
         return {
             "sale": self.get_sale(sale_id),
             "items": self.get_sale_items(sale_id),
             "low_stock": low_stock,
+            "loyalty": loyalty,
         }
+
+    def _resolve_customer(self, customer_id: int) -> int:
+        """Valida el cliente de la venta (0/inválido → sin cliente)."""
+        try:
+            customer_id = int(customer_id or 0)
+        except (TypeError, ValueError):
+            return 0
+        if customer_id <= 0:
+            return 0
+        row = self.db.one("SELECT id FROM customers WHERE id = ?", (customer_id,))
+        return int(row["id"]) if row else 0
 
     # ==================================================================
     # Consulta de ventas

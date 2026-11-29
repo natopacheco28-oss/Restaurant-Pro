@@ -79,6 +79,79 @@ C.Dialog {
             onClicked: dialog._addRow()
         }
 
+        // ===== Cliente con puntos de fidelidad (Ajustes → Seguridad) =====
+        ColumnLayout {
+            Layout.fillWidth: true
+            visible: SettingsCtl.loyaltyEnabled
+            spacing: 6
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Text { text: "Cliente (puntos)"; font.pixelSize: 12; color: T.textSec }
+                Combo {
+                    id: clientCombo
+                    objectName: "clientCombo"
+                    Layout.fillWidth: true
+                    model: Clients.customers
+                    textRole: "label"
+                    placeholderText: "Sin cliente"
+                    onActivated: dialog._pickClient()
+                }
+                Text {
+                    Layout.fillWidth: true
+                    visible: dialog.selectedCustomerId > 0
+                    text: "👤 " + Clients.customer_at(clientCombo.currentIndex).name +
+                          " · " + dialog.selectedCustomerPoints + " pts acumulados"
+                    font.pixelSize: 12
+                    color: T.success
+                }
+            }
+            RowLayout {
+                id: newClientArea
+                objectName: "newClientArea"
+                Layout.fillWidth: true
+                visible: false
+                spacing: 6
+                Field {
+                    id: newClientName
+                    objectName: "newClientName"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 2
+                    placeholderOverride: "Nombre del cliente nuevo"
+                }
+                Field {
+                    id: newClientPhone
+                    objectName: "newClientPhone"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    placeholderOverride: "Teléfono"
+                }
+                AppButton {
+                    text: "Registrar"
+                    onClicked: {
+                        var r = Clients.register(newClientName.text, newClientPhone.text)
+                        Bridge.notify("Cliente", r.message || "", r.ok ? "success" : "error")
+                        if (r.ok) {
+                            Clients.refresh()
+                            newClientArea.visible = false
+                            newClientName.text = ""
+                            newClientPhone.text = ""
+                        }
+                    }
+                }
+            }
+            AppButton {
+                Layout.fillWidth: true
+                variant: "ghost"
+                text: newClientArea.visible ? "Cancelar registro" : "＋ Registrar cliente nuevo"
+                onClicked: {
+                    newClientArea.visible = !newClientArea.visible
+                    if (newClientArea.visible) newClientName.forceActiveFocus()
+                }
+            }
+        }
+
         Field {
             id: noteInput
             Layout.fillWidth: true
@@ -101,7 +174,8 @@ C.Dialog {
                         waiter: waiterInput.text,
                         table: tableInput.text,
                         note: noteInput.text,
-                        items: items
+                        items: items,
+                        customer_id: dialog.selectedCustomerId
                     })
                     Bridge.notify("Comanda", r.message || "",
                                   r.ok ? "success" : "error")

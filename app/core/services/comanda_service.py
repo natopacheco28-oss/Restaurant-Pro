@@ -45,6 +45,7 @@ class ComandaService:
         table_name: str = "",
         note: str = "",
         device: str = "",
+        customer_id: int = 0,
     ) -> dict:
         """Crea una comanda con folio incremental. `items`:
         [{"product_id": int, "name": str, "qty": num, "note": str}, …]."""
@@ -68,6 +69,7 @@ class ComandaService:
         if not clean_items:
             raise ComandaError("La comanda no tiene productos.")
 
+        customer_id = self._resolve_customer(customer_id)
         with self.db.transaction() as conn:  # folio sin carreras
             row = conn.execute(
                 "SELECT COALESCE(MAX(folio), 0) + 1 AS next_folio "
@@ -76,16 +78,28 @@ class ComandaService:
             conn.execute(
                 """
                 INSERT INTO comandas (folio, waiter, table_name, note, items,
-                                      status, device)
-                VALUES (?, ?, ?, ?, ?, 'pendiente', ?)
+                                      status, device, customer_id)
+                VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?)
                 """,
                 (folio, (waiter or "").strip(), (table_name or "").strip(),
                  (note or "").strip(), json.dumps(clean_items, ensure_ascii=False),
-                 (device or "").strip()),
+                 (device or "").strip(), int(customer_id) if customer_id else None),
             )
         payload = self.get_comanda(self._last_id())
         self.bus.comandasChanged.emit()
         return payload
+
+    def _resolve_customer(self, customer_id: int) -> int:
+        """Valida el cliente de la comanda (0/inválido → sin cliente)."""
+        try:
+            customer_id = int(customer_id or 0)
+        except (TypeError, ValueError):
+            return 0
+        if customer_id <= 0:
+            return 0
+        row = self.db.one("SELECT id FROM customers WHERE id = ?",
+                          (customer_id,))
+        return int(row["id"]) if row else 0
 
     def _last_id(self) -> int:
         row = self.db.one("SELECT COALESCE(MAX(id), 0) AS last_id FROM comandas")
@@ -139,6 +153,19 @@ class ComandaService:
         return counts
 
     def _decorate(self, row: dict) -> dict:
+        # Cliente de fidelidad (si la comanda lo lleva)
+        if row.get("customer_id"):
+            cust = self.db.one(
+                "SELECT id, name, phone, points FROM customers WHERE id = ?",
+                (int(row["customer_id"]),))
+            if cust:
+                row["customer_name"] = str(cust["name"])
+                row["customer_phone"] = str(cust["phone"] or "")
+                row["customer_points"] = int(cust["points"] or 0)
+        if "customer_name" not in row:
+            row["customer_name"] = ""
+            row["customer_phone"] = ""
+            row["customer_points"] = 0
         try:
             items = json.loads(row.get("items") or "[]")
         except json.JSONDecodeError:

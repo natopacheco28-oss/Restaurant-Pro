@@ -174,8 +174,16 @@ class ComandasModel(TableModel):
         super().__init__(
             ["id", "folio", "waiter", "table_name", "note", "items",
              "items_text", "status", "status_label", "device",
-             "created_at", "updated_at"],
+             "customer_id", "customer_name", "customer_phone",
+             "customer_points", "created_at", "updated_at"],
             parent)
+
+
+class CustomersModel(TableModel):
+    """Clientes con puntos de fidelidad (combo de comanda/cobro)."""
+    def __init__(self, parent=None):
+        super().__init__(["id", "name", "phone", "points", "active",
+                          "visits", "label"], parent)
 
 
 class TablesModel(TableModel):

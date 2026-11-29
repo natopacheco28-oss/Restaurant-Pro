@@ -220,11 +220,47 @@ CREATE TABLE IF NOT EXISTS dining_tables (
 );
 """
 
+# --- v5: clientes y puntos de fidelidad (1 punto por cada $100 = $1) -----
+# `customer_points` es el historial (kardex de puntos); `customers.points`
+# es el balance actual. Las ventas guardan la instantánea impresa en el
+# ticket (points_earned / points_balance).
+SCHEMA_V5 = """
+CREATE TABLE IF NOT EXISTS customers (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT    NOT NULL,
+    phone        TEXT    NOT NULL DEFAULT '',
+    notes        TEXT    NOT NULL DEFAULT '',
+    points       INTEGER NOT NULL DEFAULT 0,
+    earned_total INTEGER NOT NULL DEFAULT 0,
+    active       INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_phone
+    ON customers(phone) WHERE phone <> '';
+CREATE INDEX IF NOT EXISTS idx_customers_name ON customers(name);
+CREATE TABLE IF NOT EXISTS customer_points (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    sale_id     INTEGER REFERENCES sales(id) ON DELETE SET NULL,
+    delta       INTEGER NOT NULL,
+    balance     INTEGER NOT NULL,
+    concept     TEXT    NOT NULL DEFAULT '',
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_customer_points
+    ON customer_points(customer_id, id);
+ALTER TABLE comandas ADD COLUMN customer_id INTEGER REFERENCES customers(id);
+ALTER TABLE sales ADD COLUMN customer_id INTEGER REFERENCES customers(id);
+ALTER TABLE sales ADD COLUMN points_earned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sales ADD COLUMN points_balance INTEGER NOT NULL DEFAULT 0;
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
     3: [SCHEMA_V3],
     4: [SCHEMA_V4],
+    5: [SCHEMA_V5],
 }
 
 

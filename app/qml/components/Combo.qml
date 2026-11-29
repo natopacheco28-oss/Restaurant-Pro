@@ -5,8 +5,12 @@ import QtQuick.Controls as C
 C.ComboBox {
     id: control
     property string label: ""
+    property string placeholderText: ""
     implicitHeight: 34
     font.pixelSize: 13
+
+    displayText: currentIndex < 0 && placeholderText.length > 0
+                 ? placeholderText : C.ComboBox.displayText
 
     background: Rectangle {
         radius: 6

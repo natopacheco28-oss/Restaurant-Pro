@@ -1,0 +1,187 @@
+"""Clientes y puntos de fidelidad (opción activable en Ajustes → Seguridad).
+
+Regla del negocio: por cada $100 de compra el cliente gana 1 punto y cada
+punto equivale a $1 peso. Los clientes se registran en automático al crear
+una comanda (PC o APK) y también al cobrar; el ticket muestra cuántos
+puntos ganó y su balance.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Optional
+
+from app.signals import SignalBus
+
+_PHONE_CLEAN = re.compile(r"[^0-9]")
+
+
+class CustomerError(ValueError):
+    """Datos de cliente inválidos."""
+
+
+class CustomerService:
+    """Registro de clientes y balance de puntos (kardex en customer_points)."""
+
+    def __init__(self, db: Any, bus: SignalBus, settings: Any) -> None:
+        self.db = db
+        self.bus = bus
+        self.settings = settings
+
+    # ------------------------------------------------------------------
+    # Configuración del programa de puntos
+    # ------------------------------------------------------------------
+
+    @property
+    def enabled(self) -> bool:
+        try:
+            return bool(self.settings.get("loyalty.enabled", False))
+        except Exception:
+            return False
+
+    @property
+    def pesos_per_point(self) -> float:
+        try:
+            rate = float(self.settings.get("loyalty.pesos_per_point", 100) or 100)
+        except (TypeError, ValueError):
+            rate = 100.0
+        return rate if rate > 0 else 100.0
+
+    def points_for_total(self, total: float) -> int:
+        """Puntos que gana una compra según el total (por cada $100 → 1)."""
+        if not self.enabled or total <= 0:
+            return 0
+        return int(float(total) // self.pesos_per_point)
+
+    # ------------------------------------------------------------------
+    # Registro (idempotente: misma phone/name → mismo cliente)
+    # ------------------------------------------------------------------
+
+    def register(self, name: str, phone: str = "",
+                 notes: str = "") -> dict:
+        """Registra (o reutiliza) un cliente. Auto-registro de comandas."""
+        name = str(name or "").strip()
+        if len(name) < 2:
+            raise CustomerError(
+                "El nombre del cliente necesita al menos 2 caracteres.")
+        phone = _PHONE_CLEAN.sub("", str(phone or ""))
+        if phone and len(phone) < 7:
+            raise CustomerError("El teléfono no es válido (mínimo 7 dígitos).")
+
+        existing: Optional[dict] = None
+        if phone:
+            existing = self.db.one(
+                "SELECT * FROM customers WHERE phone = ?", (phone,))
+        if existing is None:
+            existing = self.db.one(
+                "SELECT * FROM customers WHERE name = ? COLLATE NOCASE",
+                (name,))
+        if existing is not None:
+            # Reactiva si estaba inactivo y completa datos faltantes
+            if not int(existing["active"] or 0):
+                self.db.execute(
+                    "UPDATE customers SET active = 1 WHERE id = ?",
+                    (int(existing["id"]),))
+            if phone and not str(existing["phone"] or ""):
+                self.db.execute(
+                    "UPDATE customers SET phone = ? WHERE id = ?",
+                    (phone, int(existing["id"])))
+            self.bus.customersChanged.emit()
+            return self.get_customer(int(existing["id"]))
+
+        self.db.execute(
+            """
+            INSERT INTO customers (name, phone, notes)
+            VALUES (?, ?, ?)
+            """,
+            (name, phone, (notes or "").strip()),
+        )
+        row = self.db.one(
+            "SELECT * FROM customers WHERE id = last_insert_rowid()")
+        self.bus.customersChanged.emit()
+        return dict(row) if row else {}
+
+    # ------------------------------------------------------------------
+    # Consultas
+    # ------------------------------------------------------------------
+
+    def list_customers(self, search: str = "", only_active: bool = True,
+                       limit: int = 300) -> list[dict]:
+        sql = """SELECT c.*,
+                   (SELECT COUNT(*) FROM customer_points h
+                     WHERE h.customer_id = c.id AND h.delta > 0) AS visits
+                 FROM customers c"""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if only_active:
+            clauses.append("c.active = 1")
+        term = str(search or "").strip()
+        if term:
+            clauses.append("(c.name LIKE ? OR c.phone LIKE ?)")
+            like = f"%{term}%"
+            params.extend([like, like])
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY c.name COLLATE NOCASE LIMIT ?"
+        params.append(int(limit))
+        return [dict(r) for r in self.db.query(sql, params)]
+
+    def get_customer(self, customer_id: int) -> dict:
+        row = self.db.one("SELECT * FROM customers WHERE id = ?",
+                          (int(customer_id),))
+        if row is None:
+            raise CustomerError(f"No existe el cliente #{customer_id}.")
+        return dict(row)
+
+    def points_history(self, customer_id: int, limit: int = 50) -> list[dict]:
+        return [dict(r) for r in self.db.query(
+            """
+            SELECT h.*, s.folio AS sale_folio
+              FROM customer_points h
+              LEFT JOIN sales s ON s.id = h.sale_id
+             WHERE h.customer_id = ?
+             ORDER BY h.id DESC LIMIT ?
+            """,
+            (int(customer_id), int(limit)))]
+
+    def set_active(self, customer_id: int, active: bool = True) -> dict:
+        self.get_customer(customer_id)  # valida existencia
+        self.db.execute(
+            "UPDATE customers SET active = ? WHERE id = ?",
+            (1 if active else 0, int(customer_id)))
+        self.bus.customersChanged.emit()
+        return self.get_customer(customer_id)
+
+    # ------------------------------------------------------------------
+    # Acumulación de puntos (misma transacción que el cobro de la venta)
+    # ------------------------------------------------------------------
+
+    def award_for_sale(self, db: Any, sale_id: int, customer_id: int,
+                       total: float) -> dict:
+        """Suma los puntos de la venta DENTRO de la transacción del cobro.
+
+        NO abre transacción propia: `SalesService.checkout` la invoca con la
+        misma conexión para que venta y puntos queden atómicos. Devuelve
+        {"earned", "balance", "name", "registered"} para el ticket.
+        """
+        customer = db.one("SELECT id, name, points FROM customers WHERE id = ?",
+                          (int(customer_id),))
+        if customer is None:
+            return {"earned": 0, "balance": 0, "name": "", "registered": False}
+
+        earned = self.points_for_total(total)
+        balance = int(customer["points"] or 0) + earned
+        if earned > 0:
+            db.execute(
+                "UPDATE customers SET points = ?, earned_total = earned_total + ? "
+                "WHERE id = ?",
+                (balance, earned, int(customer_id)))
+            db.execute(
+                """
+                INSERT INTO customer_points
+                    (customer_id, sale_id, delta, balance, concept)
+                VALUES (?, ?, ?, ?, 'Compra')
+                """,
+                (int(customer_id), int(sale_id) if sale_id else None,
+                 earned, balance))
+        return {"earned": earned, "balance": balance,
+                "name": str(customer["name"] or ""), "registered": True}

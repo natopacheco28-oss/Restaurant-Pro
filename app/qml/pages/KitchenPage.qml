@@ -105,6 +105,12 @@ Item {
                                    font.pixelSize: 14; font.weight: Font.DemiBold; color: T.text }
                             Text { text: "Mesero: " + (model.waiter || "—")
                                    font.pixelSize: 12; color: T.textSec }
+                            Text {
+                                visible: (model.customer_name || "").length > 0
+                                text: "👤 " + model.customer_name +
+                                      " (" + (model.customer_points || 0) + " pts)"
+                                font.pixelSize: 12; color: T.success
+                            }
                             Text { text: model.created_at || ""
                                    font.pixelSize: 11; color: T.textSec }
                         }
