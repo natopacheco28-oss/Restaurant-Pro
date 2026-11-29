@@ -551,8 +551,8 @@ class CatalogController(_Base):
         return [{"label": c["name"], "value": c["id"]}
                 for c in self.ctx.catalog.list_categories()]
 
-    @Slot(str, float, "QVariant", result="QVariantMap")
-    def add_category(self, name: str, sort: float, _unused=None) -> dict:
+    @Slot(str, float, result="QVariantMap")
+    def add_category(self, name: str, sort: float = 0) -> dict:
         return self.guarded(
             lambda: {"id": self.ctx.catalog.add_category(name, int(sort))},
             "Categoría agregada")
@@ -967,7 +967,19 @@ class StatsController(_Base):
         self._sales: dict = {}
         self._warehouse: dict = {}
         self._top_model = TableModel(["pos", "label", "value"], self)
+        self._last_preset = "0d"
         self.refresh("0d")
+        # Las estadísticas se actualizan SOLO al registrar una venta
+        try:
+            ctx.bus.salesChanged.connect(self._on_sales_changed)
+        except Exception:
+            pass
+
+    def _on_sales_changed(self) -> None:
+        try:
+            self.refresh(self._last_preset)
+        except Exception:
+            pass
 
     @Property(QObject, constant=True)
     def topModel(self):
@@ -975,6 +987,7 @@ class StatsController(_Base):
 
     @Slot(str)
     def refresh(self, preset: str = "7d") -> None:
+        self._last_preset = str(preset or "7d")
         today = date.today()
         if preset == "0d":
             date_from = date_to = today.isoformat()
@@ -1378,7 +1391,7 @@ class ComandaController(_Base):
         self.refresh()
         return payload
 
-    @Slot(str, result="QVariantMap")
+    @Slot("QVariantMap", result="QVariantMap")
     def create_comanda(self, payload: dict) -> dict:
         """Comanda manual desde el PC (prueba sin APK)."""
         def run():

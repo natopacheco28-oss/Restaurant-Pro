@@ -39,7 +39,7 @@ C.Dialog {
                 id: salesTable
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                model: Pos.history_model
+                model: Pos.history
                 columns: [
                     { title: "Folio", role: "folio", w: 1, fmt: "int" },
                     { title: "Fecha", role: "datetime", w: 2.2 },
@@ -48,7 +48,7 @@ C.Dialog {
                     { title: "Total", role: "total", w: 1.4, fmt: "money", align: "right" }
                 ]
                 onRowClicked: function (index) {
-                    var folio = Pos.history_model.rows[index] ? Pos.history_model.rows[index].id : null
+                    var folio = Pos.history.rows[index] ? Pos.history.rows[index].id : null
                     if (folio !== null) Pos.load_sale_items(folio)
                 }
             }
@@ -62,9 +62,9 @@ C.Dialog {
                 DataTable {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    model: Pos.sale_items_model
+                    model: Pos.saleItems
                     columns: [
-                        { title: "Producto", role: "name", w: 2.4 },
+                        { title: "Producto", role: "product_name", w: 2.4 },
                         { title: "Cant", role: "quantity", w: 1, fmt: "qty", align: "right" },
                         { title: "Importe", role: "line_total", w: 1.4, fmt: "money", align: "right" }
                     ]
@@ -75,8 +75,8 @@ C.Dialog {
                     iconText: "🖨"
                     text: "Reimprimir"
                     onClicked: {
-                        var folio = Pos.history_model.rows[salesTable.currentRow]
-                                    ? Pos.history_model.rows[salesTable.currentRow].id : null
+                        var folio = Pos.history.rows[salesTable.currentRow]
+                                    ? Pos.history.rows[salesTable.currentRow].id : null
                         if (folio === null) { Bridge.notify("Historial", "Selecciona una venta", "warning"); return }
                         var r = Pos.reprint(folio)
                         Bridge.notify("Reimpresión", r.message || "", r.ok ? "success" : "error")

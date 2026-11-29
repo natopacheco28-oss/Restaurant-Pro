@@ -186,7 +186,7 @@ C.Page {
                                     iconText: "✕"
                                     text: "Quitar logo"
                                     enabled: Bridge.logoUrl.length > 0
-                                    onClicked: SettingsCtl.clear_logo()
+                                    onClicked: Bridge.clear_logo()
                                 }
                             }
                             Text {
@@ -779,6 +779,6 @@ C.Page {
     FileDialog {
         id: logoFileDialog
         nameFilters: ["Imágenes (*.png *.jpg *.jpeg *.bmp *.webp *.ico)"]
-        onAccepted: SettingsCtl.set_logo(selectedFile.toString())
+        onAccepted: Bridge.set_logo(selectedFile.toString())
     }
 }
