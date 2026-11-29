@@ -270,6 +270,10 @@ CREATE TABLE IF NOT EXISTS waiters (
 ALTER TABLE comandas ADD COLUMN waiter_id INTEGER REFERENCES waiters(id);
 """
 
+SCHEMA_V7 = """
+ALTER TABLE waiters ADD COLUMN role TEXT NOT NULL DEFAULT 'mesero';
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
@@ -277,6 +281,7 @@ MIGRATIONS: dict[int, list[str]] = {
     4: [SCHEMA_V4],
     5: [SCHEMA_V5],
     6: [SCHEMA_V6],
+    7: [SCHEMA_V7],
 }
 
 

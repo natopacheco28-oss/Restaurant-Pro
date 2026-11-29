@@ -1428,13 +1428,15 @@ class ComandaController(_Base):
     def _network_cfg(self) -> dict:
         server = getattr(self.ctx, "comanda_server", None)
         try:
-            from app.core.network.comanda_server import lan_ip
+            from app.core.network.comanda_server import lan_ip, lan_ips
 
             ip = lan_ip()
+            ips = lan_ips()
         except Exception:
-            ip = "127.0.0.1"
+            ip, ips = "127.0.0.1", ["127.0.0.1"]
         return {
             "ip": ip,
+            "ips": ips,
             "port": int(server.port) if server else 5510,
             "running": bool(server.is_running()) if server else False,
             "token": str(self.ctx.settings.get("comandas.token", "") or ""),
@@ -1476,10 +1478,11 @@ class ComandaController(_Base):
 
 
 class WaitersController(_Base):
-    """Meseros del restaurante (Ajustes → Meseros).
+    """Personal del restaurante (Ajustes → Personal): meseros y cocina.
 
-    La APK identifica al mesero por nombre + PIN; las comandas y las
-    ventas guardan QUIÉN atendió y el ticket lo imprime.
+    Cada usuario se crea desde la PC con nombre + PIN (4–6 dígitos) y rol;
+    la APK inicia sesión con esas credenciales: los meseros envían comandas
+    y cocina recibe/avanza las órdenes. Las ventas guardan QUIÉN atendió.
     """
 
     listChanged = Signal()
@@ -1504,9 +1507,12 @@ class WaitersController(_Base):
         rows = []
         if service is not None:
             for w in service.list_waiters():
+                role = str(w.get("role") or "mesero")
                 rows.append({
                     "id": int(w["id"]),
                     "name": str(w["name"]),
+                    "role": role,
+                    "roleLabel": "Cocina" if role == "cocina" else "Mesero",
                     "active": int(w.get("active") or 0),
                     "has_pin": bool(w.get("has_pin")),
                     "label": w["name"] + (" (sin acceso — inactivo)"
@@ -1516,36 +1522,39 @@ class WaitersController(_Base):
         self._waiters.set_rows(rows)
         self.listChanged.emit()
 
-    @Slot(str, str, result="QVariantMap")
-    def add_waiter(self, name: str, pin: str = "") -> dict:
+    @Slot(str, str, str, result="QVariantMap")
+    def add_waiter(self, name: str, pin: str = "", role: str = "mesero") -> dict:
         service = getattr(self.ctx, "waiters", None)
         if service is None:
-            return _fail("Meseros no disponibles")
+            return _fail("Personal no disponible")
         try:
-            waiter = service.add_waiter(name, pin)
+            waiter = service.add_waiter(name, pin, role)
         except Exception as exc:
             return _fail(exc)
         self.refresh()
+        role_label = "Cocina" if waiter.get("role") == "cocina" else "Mesero"
         return _ok(waiter=waiter,
-                   message=f"Mesero «{waiter['name']}» registrado.")
+                   message=f"{role_label} «{waiter['name']}» registrado.")
 
-    @Slot(int, str, result="QVariantMap")
-    def rename_waiter(self, waiter_id: int, name: str) -> dict:
+    @Slot(int, str, str, result="QVariantMap")
+    def rename_waiter(self, waiter_id: int, name: str,
+                      role: str = "") -> dict:
         service = getattr(self.ctx, "waiters", None)
         if service is None:
-            return _fail("Meseros no disponibles")
+            return _fail("Personal no disponible")
         try:
-            waiter = service.set_waiter(waiter_id, name=name)
+            waiter = service.set_waiter(waiter_id, name=name,
+                                        role=role or None)
         except Exception as exc:
             return _fail(exc)
         self.refresh()
-        return _ok(waiter=waiter, message="Nombre actualizado.")
+        return _ok(waiter=waiter, message="Datos actualizados.")
 
     @Slot(int, bool, result="QVariantMap")
     def set_active(self, waiter_id: int, active: bool) -> dict:
         service = getattr(self.ctx, "waiters", None)
         if service is None:
-            return _fail("Meseros no disponibles")
+            return _fail("Personal no disponible")
         try:
             waiter = service.set_waiter(waiter_id, active=active)
         except Exception as exc:
@@ -1559,7 +1568,7 @@ class WaitersController(_Base):
     def set_pin(self, waiter_id: int, pin: str) -> dict:
         service = getattr(self.ctx, "waiters", None)
         if service is None:
-            return _fail("Meseros no disponibles")
+            return _fail("Personal no disponible")
         try:
             waiter = service.set_pin(waiter_id, pin)
         except Exception as exc:
@@ -1574,8 +1583,9 @@ class WaitersController(_Base):
         if 0 <= int(index) < self._waiters.rowCount():
             row = self._waiters.rows[int(index)]
             return _ok(id=int(row["id"]), name=row["name"],
+                       role=str(row.get("role") or "mesero"),
                        has_pin=bool(row["has_pin"]))
-        return _ok(id=0, name="", has_pin=False)
+        return _ok(id=0, name="", role="mesero", has_pin=False)
 
 
 class CustomersController(_Base):

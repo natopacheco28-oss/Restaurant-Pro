@@ -3,7 +3,7 @@ import QtQuick.Controls as C
 import QtQuick.Layouts
 import "../components"
 
-/* Editar mesero: renombrar y fijar/cambiar/quitar su PIN de acceso APK. */
+/* Editar personal: nombre, rol (mesero/cocina) y PIN de acceso APK. */
 C.Dialog {
     id: dialog
     width: 380
@@ -12,10 +12,11 @@ C.Dialog {
     property int waiterId: 0
     property string waiterName: ""
 
-    function openFor(id, name, hasPin) {
+    function openFor(id, name, hasPin, role) {
         waiterId = id
         waiterName = name
         nameInput.text = name
+        roleCombo.currentIndex = (String(role) === "cocina") ? 1 : 0
         pinInput.text = ""
         pinNote.text = hasPin
                 ? "Tiene PIN. Escribe uno nuevo para cambiarlo o deja el " +
@@ -32,7 +33,7 @@ C.Dialog {
         spacing: 10
 
         Text {
-            text: "Editar mesero — " + dialog.waiterName
+            text: "Editar personal — " + dialog.waiterName
             font.pixelSize: 15
             font.weight: Font.DemiBold
             color: T.text
@@ -43,6 +44,17 @@ C.Dialog {
             spacing: 4
             Text { text: "Nombre"; font.pixelSize: 12; color: T.textSec }
             Field { id: nameInput; Layout.fillWidth: true }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Text { text: "Rol"; font.pixelSize: 12; color: T.textSec }
+            Combo {
+                id: roleCombo
+                Layout.fillWidth: true
+                model: ["Mesero", "Cocina"]
+            }
         }
 
         C.CheckBox {
@@ -80,15 +92,18 @@ C.Dialog {
                 text: "Guardar cambios"
                 onClicked: {
                     var r1 = Waiters.rename_waiter(dialog.waiterId,
-                                                   nameInput.text.trim())
+                                                   nameInput.text.trim(),
+                                                   roleCombo.currentIndex === 1
+                                                           ? "cocina"
+                                                           : "mesero")
                     if (!r1.ok) {
-                        Bridge.notify("Meseros", r1.message || "", "error")
+                        Bridge.notify("Personal", r1.message || "", "error")
                         return
                     }
                     var r2 = { ok: true, message: "" }
                     if (!keepPin.checked)
                         r2 = Waiters.set_pin(dialog.waiterId, pinInput.text.trim())
-                    Bridge.notify("Meseros",
+                    Bridge.notify("Personal",
                                   r2.ok ? r1.message : (r1.message + " · " + r2.message),
                                   r2.ok ? "success" : "error")
                     if (r2.ok) dialog.close()

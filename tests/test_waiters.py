@@ -92,57 +92,61 @@ class TestComandaWithWaiter:
         assert created["waiter_id"] == 0
 
 
+@pytest.fixture()
+def comandas(db, bus):
+    from app.core.services.comanda_service import ComandaService
+
+    return ComandaService(db, bus)
+
+
+@pytest.fixture()
+def catalog_svc(db, bus):
+    from app.core.services.catalog_service import CatalogService
+
+    return CatalogService(db, bus)
+
+
+def _free_port() -> int:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    return port
+
+
+def _rpc(port: int, payload: dict) -> dict:
+    with socket.create_connection(("127.0.0.1", port), timeout=8) as sock:
+        sock.sendall(
+            (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+        buffer = b""
+        while b"\n" not in buffer:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            buffer += chunk
+    return json.loads(buffer.decode("utf-8"))
+
+
+@pytest.fixture()
+def server(comandas, catalog_svc, bus, settings, waiters):
+    from app.core.network.comanda_server import ComandaServer
+
+    srv = ComandaServer(comandas, catalog_svc, bus, settings,
+                        waiter_service=waiters)
+    yield srv
+    srv.stop()
+
+
 class TestServerWaiters:
-    @pytest.fixture()
-    def comandas(self, db, bus):
-        from app.core.services.comanda_service import ComandaService
-
-        return ComandaService(db, bus)
-
-    @pytest.fixture()
-    def catalog_svc(self, db, bus):
-        from app.core.services.catalog_service import CatalogService
-
-        return CatalogService(db, bus)
-
-    @staticmethod
-    def _free_port() -> int:
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-        sock.close()
-        return port
-
-    def _rpc(self, port: int, payload: dict) -> dict:
-        with socket.create_connection(("127.0.0.1", port), timeout=8) as sock:
-            sock.sendall(
-                (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
-            buffer = b""
-            while b"\n" not in buffer:
-                chunk = sock.recv(4096)
-                if not chunk:
-                    break
-                buffer += chunk
-        return json.loads(buffer.decode("utf-8"))
-
-    @pytest.fixture()
-    def server(self, comandas, catalog_svc, bus, settings, waiters):
-        from app.core.network.comanda_server import ComandaServer
-
-        srv = ComandaServer(comandas, catalog_svc, bus, settings,
-                            waiter_service=waiters)
-        yield srv
-        srv.stop()
-
     def test_waiters_action_lists_active(self, server, settings, waiters):
         settings.update({"comandas.enabled": True,
-                         "comandas.port": self._free_port()})
+                         "comandas.port": _free_port()})
         waiters.add_waiter("Ana López", "1234")
         waiters.add_waiter("Beto Ruiz")
         inactive = waiters.add_waiter("César Inactivo")
         waiters.set_waiter(inactive["id"], active=False)
         assert server.start() is True
-        response = self._rpc(server.port, {"action": "waiters"})
+        response = _rpc(server.port, {"action": "waiters"})
         assert response["ok"] is True
         names = [w["name"] for w in response["waiters"]]
         assert names == ["Ana López", "Beto Ruiz"]
@@ -151,18 +155,18 @@ class TestServerWaiters:
 
     def test_register_device_with_waiter_pin(self, server, settings, waiters):
         settings.update({"comandas.enabled": True,
-                         "comandas.port": self._free_port()})
+                         "comandas.port": _free_port()})
         waiters.add_waiter("Ana López", "1234")
         assert server.start() is True
-        ok = self._rpc(server.port, {
+        ok = _rpc(server.port, {
             "action": "register_device", "role": "mesero",
             "device_name": "APK-1", "waiter": "Ana López", "pin": "1234"})
         assert ok["ok"] is True and ok["waiter"] == "Ana López"
-        bad = self._rpc(server.port, {
+        bad = _rpc(server.port, {
             "action": "register_device", "role": "mesero",
             "waiter": "Ana López", "pin": "0000"})
         assert bad["ok"] is False and "PIN" in bad["message"]
-        unknown = self._rpc(server.port, {
+        unknown = _rpc(server.port, {
             "action": "register_device", "role": "mesero",
             "waiter": "Fulano"})
         assert unknown["ok"] is False and "no registrado" in unknown["message"]
@@ -170,10 +174,10 @@ class TestServerWaiters:
     def test_new_comanda_identifies_waiter_by_id(self, server, settings,
                                                  waiters):
         settings.update({"comandas.enabled": True,
-                         "comandas.port": self._free_port()})
+                         "comandas.port": _free_port()})
         ana = waiters.add_waiter("Ana López", "1234")
         assert server.start() is True
-        response = self._rpc(server.port, {
+        response = _rpc(server.port, {
             "action": "new_comanda", "waiter_id": ana["id"],
             "table": "Mesa 1",
             "items": [{"name": "Agua", "qty": 1}]})
@@ -184,10 +188,10 @@ class TestServerWaiters:
 
     def test_new_comanda_wrong_pin_rejected(self, server, settings, waiters):
         settings.update({"comandas.enabled": True,
-                         "comandas.port": self._free_port()})
+                         "comandas.port": _free_port()})
         waiters.add_waiter("Ana López", "1234")
         assert server.start() is True
-        response = self._rpc(server.port, {
+        response = _rpc(server.port, {
             "action": "new_comanda", "waiter": "Ana López", "pin": "0000",
             "items": [{"name": "Agua", "qty": 1}]})
         assert response["ok"] is False and "PIN" in response["message"]
@@ -195,10 +199,10 @@ class TestServerWaiters:
     def test_new_comanda_right_pin_canonicalizes(self, server, settings,
                                                  waiters):
         settings.update({"comandas.enabled": True,
-                         "comandas.port": self._free_port()})
+                         "comandas.port": _free_port()})
         waiters.add_waiter("Ana López", "1234")
         assert server.start() is True
-        response = self._rpc(server.port, {
+        response = _rpc(server.port, {
             "action": "new_comanda", "waiter": "ana lópez", "pin": "1234",
             "items": [{"name": "Agua", "qty": 1}]})
         assert response["ok"] is True
@@ -207,9 +211,9 @@ class TestServerWaiters:
 
     def test_new_comanda_free_waiter_text_still_works(self, server, settings):
         settings.update({"comandas.enabled": True,
-                         "comandas.port": self._free_port()})
+                         "comandas.port": _free_port()})
         assert server.start() is True
-        response = self._rpc(server.port, {
+        response = _rpc(server.port, {
             "action": "new_comanda", "waiter": "Mesero libre",
             "items": [{"name": "Agua", "qty": 1}]})
         assert response["ok"] is True
@@ -268,3 +272,131 @@ class TestWaitersController:
         first = ctrl.waiter_at(0)
         assert first["name"] == "Ana López"
         assert ctrl.waiter_at(5)["id"] == 0
+
+
+class TestStaffRolesAndLogin:
+    """v1.12.0: personal con rol (mesero/cocina) y login de la APK."""
+
+    def test_add_with_role(self, waiters):
+        cook = waiters.add_waiter("Chef Beto", "4321", role="cocina")
+        assert cook["role"] == "cocina"
+        assert cook["has_pin"] is True
+
+    def test_add_invalid_role_rejected(self, waiters):
+        from app.core.services.waiter_service import WaiterError
+
+        with pytest.raises(WaiterError):
+            waiters.add_waiter("Fantasma", role="gerente")
+
+    def test_list_filter_by_role(self, waiters):
+        waiters.add_waiter("Ana López")
+        waiters.add_waiter("Chef Beto", role="cocina")
+        meseros = waiters.list_waiters(role="mesero")
+        cocina = waiters.list_waiters(role="cocina")
+        assert [w["name"] for w in meseros] == ["Ana López"]
+        assert [w["name"] for w in cocina] == ["Chef Beto"]
+
+    def test_set_role(self, waiters):
+        row = waiters.add_waiter("Dani Dupla")
+        updated = waiters.set_waiter(row["id"], role="cocina")
+        assert updated["role"] == "cocina"
+        assert waiters.get_waiter(row["id"])["role"] == "cocina"
+
+    def test_verify_role_mismatch(self, waiters):
+        waiters.add_waiter("Ana López", "1234", role="mesero")
+        assert waiters.verify("Ana López", "1234", role="mesero") is not None
+        assert waiters.verify("Ana López", "1234", role="cocina") is None
+
+    def test_login_ok(self, server, settings, waiters):
+        settings.update({"comandas.enabled": True,
+                         "comandas.port": _free_port()})
+        waiters.add_waiter("Ana López", "1234")
+        assert server.start() is True
+        response = _rpc(server.port, {
+            "action": "login", "role": "mesero",
+            "user": "ana lopez", "pin": "1234"})
+        assert response["ok"] is True
+        assert response["user"]["name"] == "Ana López"
+        assert response["user"]["role"] == "mesero"
+
+    def test_login_wrong_pin(self, server, settings, waiters):
+        settings.update({"comandas.enabled": True,
+                         "comandas.port": _free_port()})
+        waiters.add_waiter("Ana López", "1234")
+        assert server.start() is True
+        response = _rpc(server.port, {
+            "action": "login", "role": "mesero",
+            "user": "Ana López", "pin": "9999"})
+        assert response["ok"] is False
+        assert "PIN" in response["message"]
+
+    def test_login_wrong_role_rejected(self, server, settings, waiters):
+        settings.update({"comandas.enabled": True,
+                         "comandas.port": _free_port()})
+        waiters.add_waiter("Ana López", "1234")
+        waiters.add_waiter("Chef Beto", "4321", role="cocina")
+        assert server.start() is True
+        response = _rpc(server.port, {
+            "action": "login", "role": "mesero",
+            "user": "Chef Beto", "pin": "4321"})
+        assert response["ok"] is False
+        assert "cocina" in response["message"]
+
+    def test_login_unknown_user_rejected(self, server, settings, waiters):
+        settings.update({"comandas.enabled": True,
+                         "comandas.port": _free_port()})
+        waiters.add_waiter("Ana López")
+        assert server.start() is True
+        response = _rpc(server.port, {
+            "action": "login", "role": "mesero",
+            "user": "Extraño", "pin": ""})
+        assert response["ok"] is False
+        assert "no registrado" in response["message"]
+
+    def test_login_cocina_receives_orders(self, server, settings, waiters,
+                                          comandas, catalog_svc):
+        settings.update({"comandas.enabled": True,
+                         "comandas.port": _free_port()})
+        waiters.add_waiter("Ana López", "1234")
+        waiters.add_waiter("Chef Beto", "4321", role="cocina")
+        assert server.start() is True
+        cook = _rpc(server.port, {
+            "action": "login", "role": "cocina",
+            "user": "Chef Beto", "pin": "4321"})
+        assert cook["ok"] is True
+        assert cook["user"]["role"] == "cocina"
+        sent = _rpc(server.port, {
+            "action": "new_comanda", "waiter_id": 1, "table": "Mesa 2",
+            "items": [{"name": "Agua", "qty": 1, "note": ""}]})
+        assert sent["ok"] is True
+        orders = _rpc(server.port, {"action": "comandas"})
+        assert orders["ok"] is True
+        assert any(c["folio"] == sent["folio"] for c in orders["comandas"])
+
+    def test_login_free_mode_without_staff(self, server, settings):
+        settings.update({"comandas.enabled": True,
+                         "comandas.port": _free_port()})
+        assert server.start() is True
+        response = _rpc(server.port, {
+            "action": "login", "role": "mesero", "user": "Nadie", "pin": ""})
+        assert response["ok"] is True
+        assert response.get("free_mode") is True
+
+    def test_waiters_action_role_filter(self, server, settings, waiters):
+        settings.update({"comandas.enabled": True,
+                         "comandas.port": _free_port()})
+        waiters.add_waiter("Ana López")
+        waiters.add_waiter("Chef Beto", role="cocina")
+        assert server.start() is True
+        response = _rpc(server.port,
+                             {"action": "waiters", "role": "cocina"})
+        assert response["ok"] is True
+        assert [w["name"] for w in response["waiters"]] == ["Chef Beto"]
+        assert response["waiters"][0]["role"] == "cocina"
+
+    def test_lan_ips(self):
+        from app.core.network.comanda_server import lan_ips
+
+        ips = lan_ips()
+        assert isinstance(ips, list) and len(ips) >= 1
+        assert all(not ip.startswith("127.") for ip in ips)

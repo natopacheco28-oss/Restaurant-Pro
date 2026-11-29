@@ -57,6 +57,7 @@ C.Dialog {
         for (var i = 0; i < rws.length; i++) {
             var r = rws[i]
             if (Number(r.active) !== 1) continue
+            if (r.role && String(r.role) !== "mesero") continue
             out.push({ id: r.id, label: r.name, text: r.name, search: "" })
         }
         return out
