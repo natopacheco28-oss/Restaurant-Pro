@@ -31,7 +31,7 @@ C.Dialog {
         newClientPhone.text = ""
         newClientArea.visible = false
         printCheck.checked = true
-        if (SettingsCtl.loyaltyEnabled) Clients.refresh()
+        Clients.refresh()
         open()
         paidInput.forceActiveFocus()
     }
@@ -96,20 +96,25 @@ C.Dialog {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Field { id: customerInput; Layout.fillWidth: true; placeholderOverride: "Cliente (opcional)" }
+            Field { id: customerInput; objectName: "chargeCustomer"; Layout.fillWidth: true; placeholderOverride: "Cliente (opcional)" }
             Field { id: waiterInput; Layout.fillWidth: true; placeholderOverride: "Mesero (opcional)" }
         }
 
-        // ===== Cliente con puntos de fidelidad (Ajustes → Seguridad) =====
+        // ===== Cliente (registro SIEMPRE; puntos solo con loyalty on) =====
         ColumnLayout {
             Layout.fillWidth: true
-            visible: SettingsCtl.loyaltyEnabled
+            visible: true
             spacing: 6
 
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                Text { text: "Cliente (puntos de fidelidad)"; font.pixelSize: 12; color: T.textSec }
+                Text {
+                    text: SettingsCtl.loyaltyEnabled
+                          ? "Cliente (puntos de fidelidad)"
+                          : "Cliente (se registra en automático)"
+                    font.pixelSize: 12; color: T.textSec
+                }
                 Combo {
                     id: clientCombo
                     objectName: "clientCombo"
@@ -122,12 +127,21 @@ C.Dialog {
             }
             Text {
                 Layout.fillWidth: true
-                visible: dialog.selectedCustomerId > 0
+                visible: dialog.selectedCustomerId > 0 && SettingsCtl.loyaltyEnabled
                 text: "👤 " + Clients.customer_at(clientCombo.currentIndex).name +
                       " · " + dialog.selectedCustomerPoints + " pts · ganará ≈ " +
                       Math.floor(dialog._num(dialog.totalText) / 100) + " pts con esta venta"
                 font.pixelSize: 12
                 color: T.success
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: dialog.selectedCustomerId > 0 && !SettingsCtl.loyaltyEnabled
+                text: "👤 " + Clients.customer_at(clientCombo.currentIndex).name +
+                      " · cliente registrado (puntos desactivados en Ajustes → Seguridad)"
+                font.pixelSize: 12
+                color: T.textSec
                 wrapMode: Text.WordWrap
             }
             RowLayout {
@@ -200,17 +214,21 @@ C.Dialog {
             tip: dialog.tipAmount,
             paid: paidInput.text.length > 0 ? Number(paidInput.text) : null,
             customer: customerInput.text,
-            customer_id: SettingsCtl.loyaltyEnabled ? dialog.selectedCustomerId : 0,
+            customer_id: dialog.selectedCustomerId,
             waiter: waiterInput.text,
             note: noteInput.text,
             print_ticket: printCheck.checked
         })
         if (r.ok) {
             Bridge.notify("Venta cobrada", r.message || "", "success")
-            if (r.loyalty)
+            if (r.loyalty && r.loyalty.earned > 0)
                 Bridge.notify("Puntos de fidelidad",
                     r.loyalty.name + ": ganó " + r.loyalty.earned +
                     " pts · Balance: " + r.loyalty.balance + " pts", "success")
+            else if (r.loyalty && r.loyalty.created)
+                Bridge.notify("Cliente registrado",
+                    r.loyalty.name + " quedó registrado (puntos aún no activados)",
+                    "info")
             if (r.low_stock && r.low_stock.length > 0)
                 Bridge.notify("Stock bajo", r.low_stock, "warning")
         } else {
