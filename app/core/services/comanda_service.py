@@ -46,6 +46,7 @@ class ComandaService:
         note: str = "",
         device: str = "",
         customer_id: int = 0,
+        waiter_id: int = 0,
     ) -> dict:
         """Crea una comanda con folio incremental. `items`:
         [{"product_id": int, "name": str, "qty": num, "note": str}, …]."""
@@ -70,6 +71,10 @@ class ComandaService:
             raise ComandaError("La comanda no tiene productos.")
 
         customer_id = self._resolve_customer(customer_id)
+        waiter_id = self._resolve_waiter(waiter_id)
+        if waiter_id:
+            waiter = self.db.one(
+                "SELECT name FROM waiters WHERE id = ?", (waiter_id,))["name"]
         with self.db.transaction() as conn:  # folio sin carreras
             row = conn.execute(
                 "SELECT COALESCE(MAX(folio), 0) + 1 AS next_folio "
@@ -78,16 +83,29 @@ class ComandaService:
             conn.execute(
                 """
                 INSERT INTO comandas (folio, waiter, table_name, note, items,
-                                      status, device, customer_id)
-                VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?)
+                                      status, device, customer_id, waiter_id)
+                VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?, ?)
                 """,
                 (folio, (waiter or "").strip(), (table_name or "").strip(),
                  (note or "").strip(), json.dumps(clean_items, ensure_ascii=False),
-                 (device or "").strip(), int(customer_id) if customer_id else None),
+                 (device or "").strip(), int(customer_id) if customer_id else None,
+                 int(waiter_id) if waiter_id else None),
             )
         payload = self.get_comanda(self._last_id())
         self.bus.comandasChanged.emit()
         return payload
+
+    def _resolve_waiter(self, waiter_id: int) -> int:
+        """Valida el mesero de la comanda (0/inválido/inactivo → 0)."""
+        try:
+            waiter_id = int(waiter_id or 0)
+        except (TypeError, ValueError):
+            return 0
+        if waiter_id <= 0:
+            return 0
+        row = self.db.one(
+            "SELECT id FROM waiters WHERE id = ? AND active = 1", (waiter_id,))
+        return int(row["id"]) if row else 0
 
     def _resolve_customer(self, customer_id: int) -> int:
         """Valida el cliente de la comanda (0/inválido → sin cliente)."""
@@ -162,6 +180,8 @@ class ComandaService:
                 row["customer_name"] = str(cust["name"])
                 row["customer_phone"] = str(cust["phone"] or "")
                 row["customer_points"] = int(cust["points"] or 0)
+        if row.get("waiter_id") is None:
+            row["waiter_id"] = 0
         if "customer_name" not in row:
             row["customer_name"] = ""
             row["customer_phone"] = ""

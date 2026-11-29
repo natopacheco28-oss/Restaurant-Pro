@@ -27,12 +27,14 @@ class ComandaServer:
 
     def __init__(self, comanda_service: Any, catalog_service: Any,
                  bus: Any, settings: Any,
-                 customer_service: Any = None) -> None:
+                 customer_service: Any = None,
+                 waiter_service: Any = None) -> None:
         self._service = comanda_service
         self._catalog = catalog_service
         self._bus = bus
         self._settings = settings
         self._customers = customer_service  # puntos de fidelidad (opcional)
+        self._waiters = waiter_service      # meseros con PIN (opcional)
         self._server: Optional[socket.socket] = None
         self._thread: Optional[threading.Thread] = None
         self._running = threading.Event()
@@ -220,13 +222,39 @@ class ComandaServer:
                               str(request.get("device_name") or ""))
 
         if action == "register_device":
-            # La APK se presenta al abrir (rol: mesero | cocina)
+            # La APK se presenta al abrir (rol: mesero | cocina). El mesero
+            # envía su nombre (+PIN si lo tiene) para identificarse.
             role = str(request.get("role") or "")
             if role not in ("mesero", "cocina"):
                 return {"ok": False,
                         "message": "Rol inválido (usa «mesero» o «cocina»)."}
+            waiter_name = str(request.get("waiter") or "").strip()
+            if role == "mesero" and waiter_name and self._waiters is not None:
+                found = self._waiters.verify(waiter_name,
+                                             str(request.get("pin") or ""))
+                if found is not None:
+                    device = self._devices.setdefault(source, {})
+                    device["waiter"] = found["name"]
+                    return {"ok": True, "waiter": found["name"],
+                            "message": f"Dispositivo registrado como {role} "
+                                       f"({found['name']})."}
+                if self._waiters.name_exists(waiter_name):
+                    return {"ok": False,
+                            "message": "PIN del mesero incorrecto."}
+                if self._waiters.list_waiters(only_active=True):
+                    return {"ok": False,
+                            "message": "Mesero no registrado en la PC."}
+                return {"ok": True,
+                        "message": f"Dispositivo registrado como {role}."}
             return {"ok": True,
                     "message": f"Dispositivo registrado como {role}."}
+
+        if action == "waiters" and self._waiters is not None:
+            # Catálogo de meseros para el login/selector de la APK
+            rows = self._waiters.list_waiters(only_active=True)
+            return {"ok": True, "waiters": [
+                {"id": w["id"], "name": w["name"],
+                 "needs_pin": bool(w.get("has_pin"))} for w in rows]}
 
         if action == "ping":
             from app.version import APP_VERSION  # noqa: PLC0415
@@ -249,6 +277,38 @@ class ComandaServer:
             return {"ok": True, "categories": rows}
 
         if action == "new_comanda":
+            # IDENTIDAD DEL MESERO: waiter_id, o nombre (+PIN si lo tiene);
+            # si el dispositivo se registró con mesero, se usa ese.
+            waiter_id = 0
+            try:
+                waiter_id = int(request.get("waiter_id") or 0)
+            except (TypeError, ValueError):
+                waiter_id = 0
+            waiter_name = str(request.get("waiter") or "").strip()
+            waiter_pin = str(request.get("pin") or "")
+            if self._waiters is not None:
+                if waiter_id:
+                    resolved = self._waiters.resolve_name(waiter_id)
+                    if resolved:
+                        waiter_name = resolved
+                    else:
+                        waiter_id = 0
+                elif waiter_name:
+                    found = self._waiters.verify(waiter_name, waiter_pin)
+                    if found is not None:
+                        waiter_name = found["name"]
+                        waiter_id = int(found["id"])
+                    elif waiter_pin:
+                        return {"ok": False,
+                                "message": "PIN del mesero incorrecto."}
+                    elif self._waiters.list_waiters(only_active=True):
+                        # nombre no coincide con ningún mesero activo:
+                        # se acepta tal cual (texto libre, p.ej. desde PC)
+                        pass
+                else:
+                    device = self._devices.get(source) or {}
+                    if device.get("waiter"):
+                        waiter_name = str(device["waiter"])
             # Cliente de fidelidad: la APK envía customer_id o
             # {"customer": {"name", "phone"}} y se registra en automático.
             customer_id = 0
@@ -274,11 +334,12 @@ class ComandaServer:
                         customer_id = 0
             payload = self._service.create_comanda(
                 items=list(request.get("items") or []),
-                waiter=str(request.get("waiter") or ""),
+                waiter=waiter_name,
                 table_name=str(request.get("table") or ""),
                 note=str(request.get("note") or ""),
                 device=source,
                 customer_id=customer_id,
+                waiter_id=waiter_id,
             )
             self.received_count += 1
             if self.on_new_comanda is not None:

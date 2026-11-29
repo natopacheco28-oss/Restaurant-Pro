@@ -255,12 +255,28 @@ ALTER TABLE sales ADD COLUMN points_earned INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sales ADD COLUMN points_balance INTEGER NOT NULL DEFAULT 0;
 """
 
+# --- v6: meseros (identidad para la APK de comandas y ventas) -----------
+# El PIN de cada mesero se guarda con SHA-256 + sal (código operativo de
+# 4-6 dígitos, no es la clave maestra); la APK lo envía con la comanda.
+SCHEMA_V6 = """
+CREATE TABLE IF NOT EXISTS waiters (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    pin_hash   TEXT    NOT NULL DEFAULT '',
+    pin_salt   TEXT    NOT NULL DEFAULT '',
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+ALTER TABLE comandas ADD COLUMN waiter_id INTEGER REFERENCES waiters(id);
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
     3: [SCHEMA_V3],
     4: [SCHEMA_V4],
     5: [SCHEMA_V5],
+    6: [SCHEMA_V6],
 }
 
 

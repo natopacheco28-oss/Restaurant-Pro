@@ -34,6 +34,18 @@ C.Dialog {
         qtyField.text = "1"
     }
 
+
+    function _waiterRows() {
+        var out = []
+        var rws = Waiters.waiters.rows
+        for (var i = 0; i < rws.length; i++) {
+            var r = rws[i]
+            if (Number(r.active) !== 1) continue
+            out.push({ id: r.id, label: r.name, text: r.name, search: "" })
+        }
+        return out
+    }
+
     function _productRows() {
         var out = []
         var rws = Catalog.products.rows
@@ -70,7 +82,7 @@ C.Dialog {
     }
 
     onAboutToShow: {
-        waiterInput.text = ""
+        waiterField.clear()
         tableInput.text = ""
         noteInput.text = ""
         selectedCustomerId = 0
@@ -97,7 +109,13 @@ C.Dialog {
                 Layout.preferredWidth: 1
                 spacing: 4
                 Text { text: "Mesero"; font.pixelSize: 12; color: T.textSec }
-                Field { id: waiterInput; objectName: "manualWaiter"; Layout.fillWidth: true }
+                SuggestField {
+                    id: waiterField
+                    objectName: "manualWaiter"
+                    Layout.fillWidth: true
+                    placeholderText: "Ej. Ana… (elige o escribe)"
+                    rows: dialog._waiterRows()
+                }
             }
             ColumnLayout {
                 Layout.fillWidth: true

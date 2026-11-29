@@ -44,6 +44,7 @@ from app.core.services.catalog_service import CatalogService
 from app.core.services.customer_service import CustomerService
 from app.core.services.inventory_service import InventoryService
 from app.core.services.sales_service import SalesService
+from app.core.services.waiter_service import WaiterService
 from app.core.services.shopping_service import ShoppingService
 from app.core.services.stats_service import StatsService
 from app.core.settings import Settings
@@ -144,9 +145,11 @@ def build_context() -> None:
 
     catalog = CatalogService(db, bus)
     customers = CustomerService(db, bus, settings)
+    waiters = WaiterService(db, bus)
     sales = SalesService(db, bus, settings, customers=customers)
     comanda_server = ComandaServer(comandas, catalog, bus, settings,
-                                   customer_service=customers)
+                                   customer_service=customers,
+                                   waiter_service=waiters)
 
     # Licencia local vinculada por HWID (inicio de sesión sin internet)
     licensing = LicensingService(LicenseStore(license_file()))
@@ -166,6 +169,7 @@ def build_context() -> None:
         stats=StatsService(db, settings),
         comandas=comandas,
         customers=customers,
+        waiters=waiters,
     )
     ctx.licensing = licensing
     ctx.comanda_server = comanda_server

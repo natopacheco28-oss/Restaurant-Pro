@@ -49,7 +49,8 @@ C.Dialog {
                 columns: [
                     { title: "Folio", role: "folio", w: 1, fmt: "int" },
                     { title: "Fecha", role: "datetime", w: 2.2 },
-                    { title: "Cliente", role: "customer", w: 1.8 },
+                    { title: "Cliente", role: "customer", w: 1.6 },
+                    { title: "Mesero", role: "waiter", w: 1.2 },
                     { title: "Tipo", role: "order_type", w: 1.4 },
                     { title: "Método", role: "payment_method", w: 1.6 },
                     { title: "Total", role: "total", w: 1.4, fmt: "money", align: "right" }

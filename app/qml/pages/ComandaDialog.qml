@@ -23,6 +23,7 @@ C.Dialog {
         selectedCustomerPoints = 0
         productField.clear()
         clientField.clear()
+        waiterField.clear()
         qtyInput.text = "1"
         priceInput.text = ""
         noteInput.text = ""
@@ -45,6 +46,18 @@ C.Dialog {
                 search: String(r.category_name || ""),
                 price: Number(r.price || 0)
             })
+        }
+        return out
+    }
+
+
+    function _waiterRows() {
+        var out = []
+        var rws = Waiters.waiters.rows
+        for (var i = 0; i < rws.length; i++) {
+            var r = rws[i]
+            if (Number(r.active) !== 1) continue
+            out.push({ id: r.id, label: r.name, text: r.name, search: "" })
         }
         return out
     }
@@ -185,6 +198,22 @@ C.Dialog {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
+            Text {
+                text: "Mesero que atendió (elige o escribe)"
+                font.pixelSize: 12; color: T.textSec
+            }
+            SuggestField {
+                id: waiterField
+                objectName: "comandaWaiter"
+                Layout.fillWidth: true
+                placeholderText: "Ej. Ana… (opcional)"
+                rows: dialog._waiterRows()
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
             Text { text: "Nota para cocina"; font.pixelSize: 12; color: T.textSec }
             Field {
                 id: noteInput
@@ -260,7 +289,8 @@ C.Dialog {
                     }
                     // 2) a cocina (mismo canal que la APK)
                     var r2 = Comandas.create_comanda({
-                        waiter: "",
+                        waiter: waiterField.text.trim(),
+                        waiter_id: waiterField.pickedId,
                         table: "",
                         note: note,
                         items: [{ name: name, qty: qty, note: note }],
