@@ -3,33 +3,69 @@ import QtQuick.Controls as C
 import QtQuick.Layouts
 import "../components"
 
-/* Comanda (F2) desde Ventas: elige un producto del catálogo (o un concepto
-   libre con precio), lo agrega al TICKET ACTUAL y lo envía a COCINA. */
+/* Comanda (F2) desde Ventas:
+   - PRODUCTO: escribe y filtra el catálogo (coincidencias); si no existe
+     se escribe manualmente con su precio.
+   - CLIENTE: escribe su nombre — si está registrado aparece para elegirlo;
+     si es nuevo SE REGISTRA EN AUTOMÁTICO al enviar.
+   La partida se agrega al TICKET ACTUAL y al mismo tiempo se envía a
+   COCINA (mismo canal que la APK de mesero). */
 C.Dialog {
     id: dialog
-    width: 430
+    width: 460
     standardButtons: C.Dialog.NoButton
 
+    property int selectedCustomerId: 0
+    property int selectedCustomerPoints: 0
+
     function openDialog() {
-        productCombo.currentIndex = -1
+        selectedCustomerId = 0
+        selectedCustomerPoints = 0
+        productField.clear()
+        clientField.clear()
         qtyInput.text = "1"
         priceInput.text = ""
         noteInput.text = ""
-        priceLabel.visible = false
-        if (typeof Catalog !== "undefined") Catalog.refresh()
+        errorLabel.text = ""
+        Catalog.refresh()
+        Clients.refresh()
         open()
-        productCombo.forceActiveFocus()
+        productField.forceFocus()
     }
 
-    function _pickProduct() {
-        var row = Catalog.products.rows[productCombo.currentIndex]
-        if (row) {
-            priceInput.text = Number(row.price).toFixed(2)
-            priceLabel.visible = true
-        } else {
-            priceInput.text = ""
-            priceLabel.visible = false
+    function _productRows() {
+        var out = []
+        var rws = Catalog.products.rows
+        for (var i = 0; i < rws.length; i++) {
+            var r = rws[i]
+            out.push({
+                id: r.id,
+                label: r.name,
+                text: r.name,
+                search: String(r.category_name || ""),
+                price: Number(r.price || 0)
+            })
         }
+        return out
+    }
+
+    function _clientRows() {
+        var out = []
+        var rws = Clients.customers.rows
+        for (var i = 0; i < rws.length; i++) {
+            var r = rws[i]
+            out.push({
+                id: r.id,
+                label: r.name
+                       + (r.phone ? " (" + r.phone + ")" : "")
+                       + (SettingsCtl.loyaltyEnabled
+                          ? " — " + r.points + " pts" : ""),
+                text: r.name,
+                search: String(r.phone || ""),
+                points: r.points
+            })
+        }
+        return out
     }
 
     ColumnLayout {
@@ -54,15 +90,20 @@ C.Dialog {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
-            Text { text: "Producto del catálogo"; font.pixelSize: 12; color: T.textSec }
-            Combo {
-                id: productCombo
-                objectName: "productCombo"
+            Text {
+                text: "Producto del catálogo (escribe para filtrar)"
+                font.pixelSize: 12; color: T.textSec
+            }
+            SuggestField {
+                id: productField
+                objectName: "comandaProduct"
                 Layout.fillWidth: true
-                model: Catalog.products
-                textRole: "name"
-                placeholderText: "— Concepto libre (escribe precio) —"
-                onActivated: dialog._pickProduct()
+                placeholderText: "Ej. Tacos… o concepto libre"
+                rows: dialog._productRows()
+                onPicked: function (row) {
+                    if (Number(row.price || 0) > 0)
+                        priceInput.text = Number(row.price).toFixed(2)
+                }
             }
         }
 
@@ -85,11 +126,12 @@ C.Dialog {
                 Layout.fillWidth: true
                 spacing: 4
                 Text {
-                    id: priceLabel
-                    text: "Precio unitario (editable)"; font.pixelSize: 12; color: T.textSec
+                    text: "Precio unitario (editable)"
+                    font.pixelSize: 12; color: T.textSec
                 }
                 Field {
                     id: priceInput
+                    objectName: "comandaPrice"
                     Layout.fillWidth: true
                     placeholderOverride: "0.00"
                     validator: DoubleValidator { bottom: 0; decimals: 2 }
@@ -100,12 +142,61 @@ C.Dialog {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
+            Text {
+                text: "Cliente (elige registrado o escribe su nombre)"
+                font.pixelSize: 12; color: T.textSec
+            }
+            SuggestField {
+                id: clientField
+                objectName: "comandaClient"
+                Layout.fillWidth: true
+                placeholderText: SettingsCtl.loyaltyEnabled
+                                 ? "Ej. María… — registrado o nuevo (puntos)"
+                                 : "Ej. María… — registrado o nuevo"
+                rows: dialog._clientRows()
+                onPicked: function (row) {
+                    dialog.selectedCustomerId = Number(row.id || 0)
+                    dialog.selectedCustomerPoints = Number(row.points || 0)
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: clientField.text.trim().length >= 2
+                         && clientField.pickedId === 0
+                text: "👤 " + clientField.text.trim() +
+                      " se registrará en automático al enviar."
+                font.pixelSize: 12
+                color: T.textSec
+                wrapMode: Text.WordWrap
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: clientField.pickedId > 0
+                text: "👤 " + clientField.text +
+                      (SettingsCtl.loyaltyEnabled
+                       ? " · " + dialog.selectedCustomerPoints + " pts acumulados"
+                       : " · cliente registrado")
+                font.pixelSize: 12
+                color: T.success
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
             Text { text: "Nota para cocina"; font.pixelSize: 12; color: T.textSec }
-            Field { id: noteInput; objectName: "comandaNote"; Layout.fillWidth: true; placeholderOverride: "Ej. sin cebolla" }
+            Field {
+                id: noteInput
+                objectName: "comandaNote"
+                Layout.fillWidth: true
+                placeholderOverride: "Ej. sin cebolla"
+            }
         }
 
         Text {
             id: errorLabel
+            objectName: "comandaError"
             Layout.fillWidth: true
             visible: text.length > 0
             font.pixelSize: 12
@@ -115,54 +206,73 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.reject() }
+            AppButton {
+                variant: "ghost"
+                text: "Cancelar"
+                onClicked: dialog.reject()
+            }
             AppButton {
                 text: "Agregar y enviar a cocina"
                 onClicked: {
                     errorLabel.text = ""
-                    var row = Catalog.products.rows[productCombo.currentIndex]
-                    var name = row ? row.name : ""
-                    var price = Number(priceInput.text || 0)
-                    // Si no escribió precio y eligió un producto del menú,
-                    // usa el precio del catálogo.
-                    if (row && price <= 0)
-                        price = Number(row.price || 0)
                     var qty = Number(qtyInput.text || 0)
-                    var note = noteInput.text.trim()
-                    if (!name && price <= 0) {
-                        errorLabel.text = "Elige un producto del catálogo o escribe el precio del concepto libre."
-                        return
-                    }
-                    if (qty <= 0) {
+                    if (!(qty > 0)) {
                         errorLabel.text = "La cantidad debe ser mayor a 0."
                         return
                     }
-                    if (!name) {
-                        if (price <= 0) {
-                            errorLabel.text = "El precio debe ser mayor a 0 para un concepto libre."
-                            return
-                        }
-                    }
-                    // 1) al ticket actual
-                    var r1 = Pos.add_comanda(name || note || "Concepto", qty,
-                                             price, note)
-                    if (!r1.ok) {
-                        errorLabel.text = r1.message || "No se pudo agregar al ticket."
+                    var name = productField.text.trim()
+                    if (name.length === 0) {
+                        errorLabel.text =
+                            "Escribe el producto o elige uno del catálogo."
                         return
                     }
-                    // 2) a cocina (comanda por red, igual que la APK)
+                    var price = Number(priceInput.text || 0)
+                    if (productField.pickedRow && price <= 0)
+                        price = Number(productField.pickedRow.price || 0)
+                    if (price <= 0) {
+                        errorLabel.text =
+                            "El precio debe ser mayor a 0: elige el producto " +
+                            "del catálogo (autocompleta el precio) o escríbelo."
+                        return
+                    }
+                    var note = noteInput.text.trim()
+
+                    // Cliente: elegido del autocompletado o ALTA AUTOMÁTICA
+                    // por nombre (aunque los puntos estén apagados).
+                    var custId = clientField.pickedId
+                    var custName = clientField.text.trim()
+                    var newClient = false
+                    if (custId === 0 && custName.length >= 2) {
+                        var rc = Clients.register(custName, "")
+                        if (rc.ok) {
+                            custId = rc.customer.id
+                            newClient = true
+                            Clients.refresh()
+                        }
+                    }
+
+                    // 1) al ticket actual
+                    var r1 = Pos.add_comanda(name, qty, price, note)
+                    if (!r1.ok) {
+                        errorLabel.text =
+                            r1.message || "No se pudo agregar al ticket."
+                        return
+                    }
+                    // 2) a cocina (mismo canal que la APK)
                     var r2 = Comandas.create_comanda({
                         waiter: "",
                         table: "",
                         note: note,
-                        items: [{ name: name || note || "Concepto",
-                                  qty: qty, note: note }]
+                        items: [{ name: name, qty: qty, note: note }],
+                        customer_id: custId
                     })
                     Bridge.notify("Comanda enviada",
                         (r2.ok ? ("Cocina recibió la comanda " +
                                   (r2.folio ? ("#" + r2.folio) : ""))
                                : (r2.message || "Cocina no disponible")) +
-                        " · " + name + " al ticket",
+                        " · " + name + " al ticket" +
+                        (newClient ? " · cliente «" + custName +
+                          "» registrado" : ""),
                         r2.ok ? "success" : "warning")
                     dialog.close()
                 }

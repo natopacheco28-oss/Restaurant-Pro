@@ -43,20 +43,43 @@ C.ComboBox {
             currentIndex: control.highlightedIndex
             spacing: 2
             delegate: C.ItemDelegate {
+                id: itemDel
+                // Con modelos de base de datos (QAbstractListModel) `modelData`
+                // NO existe: la lista salía VACÍA y no se podía elegir nada.
+                // Se resuelve con textRole y respaldo a label/name.
+                required property var model
+                required property int index
+                readonly property string displayLabel: {
+                    if (control.textRole.length > 0) {
+                        var v = itemDel.model[control.textRole]
+                        if (v !== undefined && v !== null) return String(v)
+                    }
+                    if (modelData !== undefined && modelData !== null) {
+                        if (typeof modelData === "object"
+                                && modelData.label !== undefined)
+                            return String(modelData.label)
+                        return String(modelData)
+                    }
+                    if (itemDel.model.label !== undefined)
+                        return String(itemDel.model.label)
+                    if (itemDel.model.name !== undefined)
+                        return String(itemDel.model.name)
+                    return ""
+                }
                 width: ListView.width
                 height: 32
                 contentItem: Text {
                     leftPadding: 8
-                    text: modelData !== undefined ? modelData.label ? modelData.label : modelData
-                                                          : model.text !== undefined ? model.text : ""
+                    text: itemDel.displayLabel
                     font.pixelSize: 13
-                    color: highlighted ? T.accent : T.text
+                    color: itemDel.highlighted ? T.accent : T.text
                     verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
                 }
-                highlighted: control.highlightedIndex === index
+                highlighted: control.highlightedIndex === itemDel.index
                 background: Rectangle {
                     radius: 5
-                    color: highlighted ? Qt.rgba(0.145, 0.388, 0.921, 0.12) : "transparent"
+                    color: itemDel.highlighted ? Qt.rgba(0.145, 0.388, 0.921, 0.12) : "transparent"
                 }
             }
         }
