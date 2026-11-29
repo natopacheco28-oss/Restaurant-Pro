@@ -8,9 +8,11 @@ Ejecutar en desarrollo:  python main_qml.py
 El .exe de Windows se genera con GitHub Actions + PyInstaller
 (ver .github/workflows/build.yml y restaurante_pro.spec).
 
-Variables de diagnóstico:
+Variables de diagnóstico (solo desarrollo/CI, jamás producción):
     RESTPRO_SMOKE=/ruta/captura.png  → toma una captura al cargar y sale
-                                       (usado por scripts/smoke_qml.py y CI)
+                                       (usado por scripts/smoke_qml.py y CI;
+                                       implícitamente salta el login)
+    RESTPRO_SKIP_LOGIN=1             → entra directo a la interfaz
 """
 from __future__ import annotations
 
@@ -139,26 +141,59 @@ def main() -> int:
     bridge = install(ctx, engine)
 
     main_qml_file = qml_path / "pages" / "MainWindow.qml"
-    # IMPORTANTE: QUrl.fromLocalFile — con QUrl(str) Windows interpreta
-    # "C:" como esquema y la carga falla en silencio.
-    engine.load(QUrl.fromLocalFile(str(main_qml_file)))
+    login_qml_file = qml_path / "pages" / "LicenseLogin.qml"
 
-    if not engine.rootObjects():
-        detail = "\n".join(qml_messages[-15:]) or "sin detalles del motor QML"
-        _show_fatal(
-            "Error al iniciar la interfaz",
-            f"No se pudo cargar la interfaz gráfica.\n\n{detail}\n\n"
-            f"Archivo: {main_qml_file}\n"
-            f"Más detalle en data/logs/app.log",
-        )
-        return 1
+    def _load_main_window() -> bool:
+        """Carga la interfaz principal. IMPORTANTE: QUrl.fromLocalFile —
+        con QUrl(str) Windows interpreta "C:" como esquema y la carga
+        falla en silencio."""
+        engine.load(QUrl.fromLocalFile(str(main_qml_file)))
+        if not engine.rootObjects():
+            detail = "\n".join(qml_messages[-15:]) or "sin detalles del motor QML"
+            _show_fatal(
+                "Error al iniciar la interfaz",
+                f"No se pudo cargar la interfaz gráfica.\n\n{detail}\n\n"
+                f"Archivo: {main_qml_file}\n"
+                f"Más detalle en data/logs/app.log",
+            )
+            return False
+        return True
+
+    # Inicio de sesión LOCAL sin internet (licencia vinculada al HWID de
+    # esta PC). El humo de CI / diagnóstico entra directo a la interfaz.
+    skip_login = bool(SMOKE_OUT) or os.environ.get("RESTPRO_SKIP_LOGIN") == "1"
+    if skip_login:
+        if not _load_main_window():
+            return 1
+    else:
+        engine.load(QUrl.fromLocalFile(str(login_qml_file)))
+        if not engine.rootObjects():
+            detail = "\n".join(qml_messages[-15:]) or "sin detalles del motor QML"
+            _show_fatal(
+                "Error al iniciar la interfaz",
+                f"No se pudo cargar la ventana de inicio de sesión.\n\n{detail}\n\n"
+                f"Archivo: {login_qml_file}\n"
+                f"Más detalle en data/logs/app.log",
+            )
+            return 1
+        main_loaded: dict[str, bool] = {"ok": False}
+
+        def _on_login_accepted() -> None:
+            if main_loaded["ok"]:
+                return
+            if not _load_main_window():
+                app.quit()
+                return
+            main_loaded["ok"] = True
+
+        engine.rootObjects()[-1].loginAccepted.connect(_on_login_accepted)
 
     # El puente debe sobrevivir al final de main() (evita GC)
     app._bridge = bridge  # type: ignore[attr-defined]
 
     # Icono en la ventana QML también (por si el tema no hereda el del app)
     try:
-        engine.rootObjects()[0].setIcon(window_icon)
+        engine.rootObjects()[-1].setIcon(window_icon)
     except Exception:
         pass
 

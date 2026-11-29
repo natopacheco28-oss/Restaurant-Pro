@@ -324,6 +324,9 @@ C.ApplicationWindow {
         }
     }
     ChangePasswordDialog { id: changePwDialog }
+    // Ventana OCULTA del desarrollador: cambia el usuario/clave del negocio
+    // para ESTA PC. Solo se abre con la sesión del usuario maestro (nato).
+    MasterCredentialsDialog { id: masterCredsDialog }
 
     // ---------- toasts ----------
     Component { id: toastComp; Toast {} }
@@ -353,6 +356,12 @@ C.ApplicationWindow {
     Shortcut { sequence: "F2"; onActivated: comandaDialog.open() }
     Shortcut { sequence: "F4"; onActivated: cashDialog.open() }
     Shortcut { sequence: "Ctrl+P"; onActivated: settingsPage.openHiddenMenu() }
+    // Atajo OCULTO del desarrollador — Ctrl+M — solo con sesión maestra
+    Shortcut {
+        sequence: "Ctrl+M"
+        enabled: typeof License !== "undefined" && License.isMaster
+        onActivated: masterCredsDialog.open()
+    }
     Shortcut { sequence: "F11"; onActivated: window.visibility === Window.FullScreen
                ? window.showNormal() : window.showFullScreen() }
     Shortcut { sequence: "Ctrl+1"; onActivated: window.go(0) }

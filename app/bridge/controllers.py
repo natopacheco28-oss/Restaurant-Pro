@@ -1267,7 +1267,23 @@ class ComandaController(_Base):
             ctx.bus.comandasChanged.connect(self.refresh)
         except Exception:
             pass
+        # AVISO EN VIVO: cuando un mesero envía comanda por la red, la PC
+        # la registra y la manda SOLO al área de cocina automáticamente.
+        server = getattr(ctx, "comanda_server", None)
+        if server is not None:
+            server.on_new_comanda = self._announce_new_comanda
         self.refresh()
+
+    def _announce_new_comanda(self, info: dict) -> None:
+        try:
+            self.bridge.notify(
+                "Cocina",
+                f"Nueva comanda #{info.get('folio')} de "
+                f"{info.get('table') or 'sin mesa'} "
+                f"({info.get('waiter') or 'mesero'})",
+                "info")
+        except Exception:
+            pass
 
     # --- modelo de la página Cocina (pendientes + en preparación + listas) ---
     @Property(QObject, constant=True)
@@ -1419,6 +1435,75 @@ class ComandaController(_Base):
         self.networkCfgChanged.emit()
         self.dataChanged.emit()
         return payload
+
+
+class LicensingController(_Base):
+    """Inicio de sesión local SIN internet + licencia por HWID.
+
+    - El arranque pide usuario/clave (del negocio o del desarrollador).
+    - SOLO la sesión del usuario MAESTRO del desarrollador habilita
+      Ctrl+M (cambiar usuario/clave del negocio para esta PC).
+    - Si el software se copia a otra PC, las credenciales del negocio se
+      descartan y vuelven las del desarrollador (nato/1208).
+    """
+
+    masterChanged = Signal()
+    loggedChanged = Signal()
+    loginAccepted = Signal()
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(ctx, parent)
+        self._logged = False
+
+    def _get_master(self) -> bool:
+        licensing = getattr(self.ctx, "licensing", None)
+        return bool(licensing and licensing.session_is_master)
+
+    isMaster = Property(bool, _get_master, notify=masterChanged)
+
+    def _get_logged(self) -> bool:
+        return self._logged
+
+    logged = Property(bool, _get_logged, notify=loggedChanged)
+
+    def _get_username(self) -> str:
+        licensing = getattr(self.ctx, "licensing", None)
+        return licensing.session_user if licensing else ""
+
+    sessionUser = Property(str, _get_username, notify=loggedChanged)
+
+    @Slot(str, str, result="QVariantMap")
+    def login(self, username: str, password: str) -> dict:
+        licensing = getattr(self.ctx, "licensing", None)
+        if licensing is None:
+            return _fail("Licencia no disponible")
+        payload = licensing.verify_login(username, password)
+        self._logged = bool(payload.get("ok"))
+        self.loggedChanged.emit()
+        self.masterChanged.emit()
+        if self._logged:
+            self.loginAccepted.emit()
+        return payload
+
+    @Slot(result="QVariantMap")
+    def license_info(self) -> dict:
+        """Datos visibles en login y Acerca de (nada sensible)."""
+        licensing = getattr(self.ctx, "licensing", None)
+        from app.core.licensing import hwid_short  # noqa: PLC0415
+
+        return _ok(
+            username=licensing.store.username() if licensing else "",
+            is_master=licensing.session_is_master if licensing else False,
+            hwid=hwid_short())
+
+    @Slot(str, str, str, result="QVariantMap")
+    def set_business_credentials(self, username: str, password: str,
+                                 confirm: str) -> dict:
+        """Ctrl+M — SOLO maestro: usuario/clave que usará el negocio."""
+        licensing = getattr(self.ctx, "licensing", None)
+        if licensing is None:
+            return _fail("Licencia no disponible")
+        return licensing.set_business_credentials(username, password, confirm)
 
 
 class AlertsController(_Base):
@@ -1635,13 +1720,14 @@ class Bridge(_Base):
         self.security = SecurityController(ctx, self)
         self.alerts = AlertsController(ctx, self)
         self.comandas = ComandaController(ctx, self)
+        self.licensing = LicensingController(ctx, self)
         # El branding (nombre/logo en la barra principal) se refresca con
         # cualquier cambio de ajustes hecho desde QML.
         self.settings.settingsChanged.connect(self.bridge._refresh_branding)
         self._all = [
             self.bridge, self.theme, self.pos, self.catalog, self.inventory,
             self.stats, self.settings, self.security, self.alerts,
-            self.comandas,
+            self.comandas, self.licensing,
         ]
         self._connect_bus()
         self._register(engine)
@@ -1672,6 +1758,7 @@ class Bridge(_Base):
         context.setContextProperty("Security", self.security)
         context.setContextProperty("Alerts", self.alerts)
         context.setContextProperty("Comandas", self.comandas)
+        context.setContextProperty("License", self.licensing)
 
 
 def install(ctx, engine) -> Bridge:

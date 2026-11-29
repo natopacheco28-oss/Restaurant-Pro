@@ -87,6 +87,11 @@ def config_file() -> Path:
     return data_dir() / "config.json"
 
 
+def license_file() -> Path:
+    """Licencia local vinculada por HWID (data/license.json)."""
+    return data_dir() / "license.json"
+
+
 def security_file() -> Path:
     """Archivo con el hash (con sal) de la clave maestra."""
     return data_dir() / "security.json"
