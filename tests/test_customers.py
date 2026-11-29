@@ -411,3 +411,52 @@ class TestAutoRegisterAlways:
             order_type="mesa", payment_method="efectivo", customer_id=c["id"])
         assert result["sale"]["customer_id"] == c["id"]
         assert result["sale"]["customer"] == "Ana sin puntos"
+
+
+class TestComandaControllerCustomer:
+    """El diálogo de comanda registra al cliente (autocompletado o nuevo)
+    y pasa customer_id al controlador de comandas."""
+
+    @pytest.fixture()
+    def ctx(self, db, bus, settings, tmp_path, customers):
+        from app.context import init_context
+        from app.core.backup import BackupManager
+        from app.core.security import SecurityManager
+        from app.core.services.comanda_service import ComandaService
+
+        init_context(
+            settings=settings, db=db, bus=bus,
+            security=SecurityManager(tmp_path / "security.key"),
+            backup=BackupManager(
+                db_path=lambda: tmp_path / "test.db",
+                backup_dir=lambda: tmp_path / "backups", keep=3),
+            printer=None, catalog=None, inventory=None, shopping=None,
+            alerts=None, sales=None, stats=None, customers=customers,
+            comandas=ComandaService(db, bus))
+        from app.context import ctx as app_ctx
+
+        return app_ctx
+
+    def test_create_comanda_with_registered_customer(self, ctx):
+        from app.bridge.controllers import ComandaController
+
+        ctrl = ComandaController(ctx)
+        registered = ctx.customers.register("María González", "9615551234")
+        result = ctrl.create_comanda({
+            "waiter": "Ana", "table": "Mesa 1",
+            "items": [{"name": "Tacos", "qty": 2, "note": ""}],
+            "customer_id": registered["id"]})
+        assert result["ok"] is True
+        comanda = ctx.comandas.get_comanda(
+            ctx.db.one("SELECT MAX(id) AS m FROM comandas")["m"])
+        assert comanda["customer_name"] == "María González"
+
+    def test_auto_register_is_idempotent_by_name(self, ctx):
+        """Escribir el nombre de un cliente ya registrado NO lo duplica."""
+        from app.bridge.controllers import CustomersController
+
+        ctrl = CustomersController(ctx)
+        first = ctrl.register("María González", "")
+        again = ctrl.register("maría gonzález", "")
+        assert again["customer"]["id"] == first["customer"]["id"]
+        assert ctx.customers.list_customers(search="maría").__len__() == 1

@@ -4,11 +4,16 @@ import QtQuick.Layouts
 import "../components"
 
 /* Comanda manual hacia la cocina desde el PC (probar sin APK).
-   Usada por la página Cocina. */
+   Usada por la página Cocina.
+   - PRODUCTO del catálogo con coincidencias al escribir (o concepto libre).
+   - CLIENTE registrado (autocompletado) o nuevo (alta automática al enviar). */
 C.Dialog {
     id: dialog
-    width: 420
+    width: 440
     standardButtons: C.Dialog.NoButton
+
+    property int selectedCustomerId: 0
+    property int selectedCustomerPoints: 0
 
     ListModel { id: itemModel }
 
@@ -17,15 +22,51 @@ C.Dialog {
     }
 
     function _addCatalogProduct() {
-        var row = Catalog.products.rows[catalogPick.currentIndex]
-        if (!row) {
-            Bridge.notify("Comanda", "Elige un producto del catálogo.", "error")
+        var name = productField.text.trim()
+        if (name.length === 0) {
+            Bridge.notify("Comanda",
+                          "Escribe o elige un producto del catálogo.", "error")
             return
         }
-        var qty = parseInt(catalogQty.text || "1") || 1
-        itemModel.append({ name: row.name, qty: qty, note: "" })
-        catalogPick.currentIndex = -1
-        catalogQty.text = "1"
+        var qty = parseInt(qtyField.text || "1") || 1
+        itemModel.append({ name: name, qty: qty, note: "" })
+        productField.clear()
+        qtyField.text = "1"
+    }
+
+    function _productRows() {
+        var out = []
+        var rws = Catalog.products.rows
+        for (var i = 0; i < rws.length; i++) {
+            var r = rws[i]
+            out.push({
+                id: r.id,
+                label: r.name,
+                text: r.name,
+                search: String(r.category_name || ""),
+                price: Number(r.price || 0)
+            })
+        }
+        return out
+    }
+
+    function _clientRows() {
+        var out = []
+        var rws = Clients.customers.rows
+        for (var i = 0; i < rws.length; i++) {
+            var r = rws[i]
+            out.push({
+                id: r.id,
+                label: r.name
+                       + (r.phone ? " (" + r.phone + ")" : "")
+                       + (SettingsCtl.loyaltyEnabled
+                          ? " — " + r.points + " pts" : ""),
+                text: r.name,
+                search: String(r.phone || ""),
+                points: r.points
+            })
+        }
+        return out
     }
 
     onAboutToShow: {
@@ -34,14 +75,11 @@ C.Dialog {
         noteInput.text = ""
         selectedCustomerId = 0
         selectedCustomerPoints = 0
-        clientCombo.currentIndex = -1
-        newClientName.text = ""
-        newClientPhone.text = ""
-        newClientArea.visible = false
-        if (SettingsCtl.loyaltyEnabled) Clients.refresh()
-        catalogPick.currentIndex = -1
-        catalogQty.text = "1"
-        if (typeof Catalog !== "undefined") Catalog.refresh()
+        clientField.clear()
+        productField.clear()
+        qtyField.text = "1"
+        Clients.refresh()
+        Catalog.refresh()
         itemModel.clear()
         _addRow()
         _addRow()
@@ -70,22 +108,23 @@ C.Dialog {
             }
         }
 
-        // ── Producto del catálogo (igual que la APK de mesero) ──
+        // ── Producto del catálogo: escribe para filtrar o elige ──
         RowLayout {
             Layout.fillWidth: true
             spacing: 6
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 3
                 spacing: 4
-                Text { text: "Producto del catálogo"; font.pixelSize: 12; color: T.textSec }
-                Combo {
-                    id: catalogPick
+                Text {
+                    text: "Producto del catálogo (escribe para filtrar)"
+                    font.pixelSize: 12; color: T.textSec
+                }
+                SuggestField {
+                    id: productField
                     objectName: "catalogPick"
                     Layout.fillWidth: true
-                    model: Catalog.products
-                    textRole: "name"
-                    placeholderText: "Elige del menú…"
+                    placeholderText: "Ej. Tacos… o concepto libre"
+                    rows: dialog._productRows()
                 }
             }
             ColumnLayout {
@@ -93,7 +132,7 @@ C.Dialog {
                 spacing: 4
                 Text { text: "Cant."; font.pixelSize: 12; color: T.textSec }
                 Field {
-                    id: catalogQty
+                    id: qtyField
                     objectName: "catalogQty"
                     Layout.fillWidth: true
                     text: "1"
@@ -138,76 +177,47 @@ C.Dialog {
             onClicked: dialog._addRow()
         }
 
-        // ===== Cliente con puntos de fidelidad (Ajustes → Seguridad) =====
+        // ── Cliente: registrado (autocompletado) o nuevo (alta automática) ──
         ColumnLayout {
             Layout.fillWidth: true
-            visible: SettingsCtl.loyaltyEnabled
-            spacing: 6
-
-            ColumnLayout {
+            spacing: 4
+            Text {
+                text: "Cliente (elige registrado o escribe su nombre)"
+                font.pixelSize: 12; color: T.textSec
+            }
+            SuggestField {
+                id: clientField
+                objectName: "manualClient"
                 Layout.fillWidth: true
-                spacing: 4
-                Text { text: "Cliente (puntos)"; font.pixelSize: 12; color: T.textSec }
-                Combo {
-                    id: clientCombo
-                    objectName: "clientCombo"
-                    Layout.fillWidth: true
-                    model: Clients.customers
-                    textRole: "label"
-                    placeholderText: "Sin cliente"
-                    onActivated: dialog._pickClient()
-                }
-                Text {
-                    Layout.fillWidth: true
-                    visible: dialog.selectedCustomerId > 0
-                    text: "👤 " + Clients.customer_at(clientCombo.currentIndex).name +
-                          " · " + dialog.selectedCustomerPoints + " pts acumulados"
-                    font.pixelSize: 12
-                    color: T.success
+                placeholderText: SettingsCtl.loyaltyEnabled
+                                 ? "Ej. María… — registrado o nuevo (puntos)"
+                                 : "Ej. María… — registrado o nuevo"
+                rows: dialog._clientRows()
+                onPicked: function (row) {
+                    dialog.selectedCustomerId = Number(row.id || 0)
+                    dialog.selectedCustomerPoints = Number(row.points || 0)
                 }
             }
-            RowLayout {
-                id: newClientArea
-                objectName: "newClientArea"
+            Text {
                 Layout.fillWidth: true
-                visible: false
-                spacing: 6
-                Field {
-                    id: newClientName
-                    objectName: "newClientName"
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 2
-                    placeholderOverride: "Nombre del cliente nuevo"
-                }
-                Field {
-                    id: newClientPhone
-                    objectName: "newClientPhone"
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    placeholderOverride: "Teléfono"
-                }
-                AppButton {
-                    text: "Registrar"
-                    onClicked: {
-                        var r = Clients.register(newClientName.text, newClientPhone.text)
-                        Bridge.notify("Cliente", r.message || "", r.ok ? "success" : "error")
-                        if (r.ok) {
-                            Clients.refresh()
-                            newClientArea.visible = false
-                            newClientName.text = ""
-                            newClientPhone.text = ""
-                        }
-                    }
-                }
+                visible: clientField.text.trim().length >= 2
+                         && clientField.pickedId === 0
+                text: "👤 " + clientField.text.trim() +
+                      " se registrará en automático al enviar."
+                font.pixelSize: 12
+                color: T.textSec
+                wrapMode: Text.WordWrap
             }
-            AppButton {
+            Text {
                 Layout.fillWidth: true
-                variant: "ghost"
-                text: newClientArea.visible ? "Cancelar registro" : "＋ Registrar cliente nuevo"
-                onClicked: {
-                    newClientArea.visible = !newClientArea.visible
-                    if (newClientArea.visible) newClientName.forceActiveFocus()
-                }
+                visible: clientField.pickedId > 0
+                text: "👤 " + clientField.text +
+                      (SettingsCtl.loyaltyEnabled
+                       ? " · " + dialog.selectedCustomerPoints + " pts acumulados"
+                       : " · cliente registrado")
+                font.pixelSize: 12
+                color: T.success
+                wrapMode: Text.WordWrap
             }
         }
 
@@ -219,7 +229,11 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.reject() }
+            AppButton {
+                variant: "ghost"
+                text: "Cancelar"
+                onClicked: dialog.reject()
+            }
             AppButton {
                 text: "Enviar a cocina"
                 onClicked: {
@@ -229,15 +243,35 @@ C.Dialog {
                         if (String(it.name).trim().length > 0)
                             items.push({ name: it.name, qty: it.qty, note: it.note })
                     }
+                    if (items.length === 0) {
+                        Bridge.notify("Comanda",
+                                      "Agrega al menos un producto.", "error")
+                        return
+                    }
+                    // Cliente: elegido del autocompletado o ALTA AUTOMÁTICA
+                    var custId = clientField.pickedId
+                    var custName = clientField.text.trim()
+                    var newClient = false
+                    if (custId === 0 && custName.length >= 2) {
+                        var rc = Clients.register(custName, "")
+                        if (rc.ok) {
+                            custId = rc.customer.id
+                            newClient = true
+                            Clients.refresh()
+                        }
+                    }
                     var r = Comandas.create_comanda({
                         waiter: waiterInput.text,
                         table: tableInput.text,
                         note: noteInput.text,
                         items: items,
-                        customer_id: dialog.selectedCustomerId
+                        customer_id: custId
                     })
-                    Bridge.notify("Comanda", r.message || "",
-                                  r.ok ? "success" : "error")
+                    Bridge.notify("Comanda",
+                        (r.message || "") +
+                        (newClient ? " · cliente «" + custName + "» registrado"
+                                   : ""),
+                        r.ok ? "success" : "error")
                     if (r.ok) dialog.close()
                 }
             }
