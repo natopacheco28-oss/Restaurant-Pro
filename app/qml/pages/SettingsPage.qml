@@ -475,12 +475,15 @@ C.Page {
 
                     Text {
                         Layout.fillWidth: true
-                        text: "Crea aquí los usuarios de la APK: cada mesero " +
-                              "envía sus comandas y cocina recibe las órdenes. " +
-                              "La APK detecta quiénes están dados de alta e " +
-                              "inicia sesión con nombre + PIN (funciona por " +
-                              "WiFi o Ethernet). Al cobrar escoges quién " +
-                              "atendió y el ticket imprime su nombre."
+                        text: "Crea aquí los usuarios de la APK con su rol: " +
+                              "al abrir la APK por primera vez el usuario " +
+                              "elige si es MESERO (envía comandas) o COCINA " +
+                              "(recibe las órdenes) e inicia sesión con " +
+                              "nombre + PIN si está dado de alta aquí " +
+                              "(funciona por WiFi o Ethernet). Al cobrar " +
+                              "escoges quién atendió y el ticket imprime su " +
+                              "nombre. El ícono de basurero ELIMINA al " +
+                              "usuario de forma permanente."
                         font.pixelSize: 12
                         color: T.textSec
                         wrapMode: Text.WordWrap
@@ -497,7 +500,7 @@ C.Page {
                                 right: pinCol.left; rightMargin: 10
                             }
                             spacing: 4
-                            Text { text: "Nombre del mesero"; font.pixelSize: 12; color: T.textSec }
+                            Text { text: "Nombre del usuario"; font.pixelSize: 12; color: T.textSec }
                             Field {
                                 id: waiterName
                                 objectName: "waiterNameField"
@@ -587,8 +590,8 @@ C.Page {
                                 waiterEditDialog.openFor(row.id, row.name,
                                                          row.has_pin, row.role)
                             } else if (act === "delete") {
-                                waiterToggleDialog.openFor(row.id, row.name,
-                                                           Number(row.active) === 1)
+                                waiterDeleteDialog.openFor(row.id, row.name,
+                                                           row.roleLabel)
                             }
                         }
                     }
@@ -922,22 +925,18 @@ C.Page {
 
     WaiterEditDialog { id: waiterEditDialog }
     ConfirmDialog {
-        id: waiterToggleDialog
+        id: waiterDeleteDialog
         property int targetId: 0
-        property bool toActive: false
-        function openFor(id, name, active) {
+        function openFor(id, name, roleLabel) {
             targetId = id
-            toActive = active
-            message = active
-                    ? ("Desactivar a «" + name + "»: no podrá identificarse " +
-                       "en la APK ni aparecer en los selectores. ¿Continuar?")
-                    : ("Activar a «" + name + "»: volverá a aparecer en la " +
-                       "APK y en los selectores. ¿Continuar?")
+            message = "ELIMINAR a «" + name + "» (" + roleLabel
+                    + ")? Se borrará de la APK y no podrá iniciar sesión; "
+                    + "sus comandas pasadas conservan su nombre. ¿Continuar?"
             open()
         }
         onConfirmed: {
-            var r = Waiters.set_active(targetId, !toActive)
-            Bridge.notify("Meseros", r.message || "",
+            var r = Waiters.delete_waiter(targetId)
+            Bridge.notify("Personal", r.message || "",
                           r.ok ? "success" : "error")
         }
     }

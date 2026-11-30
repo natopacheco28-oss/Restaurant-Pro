@@ -133,6 +133,25 @@ class WaiterService:
         self.bus.waitersChanged.emit()
         return self.get_waiter(waiter_id)
 
+    def delete_waiter(self, waiter_id: int) -> dict:
+        """Elimina al personal PERMANENTEMENTE (deja de existir en la APK).
+
+        Las comandas que envió conservan su nombre en el texto histórico;
+        solo se limpia la referencia waiter_id para no romper la FK.
+        """
+        row = self.db.one("SELECT * FROM waiters WHERE id = ?",
+                          (int(waiter_id),))
+        if row is None:
+            raise WaiterError(f"No existe el personal #{waiter_id}.")
+        self.db.execute(
+            "UPDATE comandas SET waiter_id = NULL WHERE waiter_id = ?",
+            (int(waiter_id),))
+        self.db.execute("DELETE FROM waiters WHERE id = ?",
+                        (int(waiter_id),))
+        self.bus.waitersChanged.emit()
+        result = self._clean(dict(row))
+        return result
+
     def set_pin(self, waiter_id: int, pin: str = "") -> dict:
         pin = str(pin or "").strip()
         self._validate_pin(pin)

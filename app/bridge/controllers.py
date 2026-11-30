@@ -1564,6 +1564,21 @@ class WaitersController(_Base):
                    message=f"Mesero «{waiter['name']}» "
                            f"{'activado' if active else 'desactivado'}.")
 
+    @Slot(int, result="QVariantMap")
+    def delete_waiter(self, waiter_id: int) -> dict:
+        """Elimina al personal PERMANENTEMENTE (pedirá confirmación en UI)."""
+        service = getattr(self.ctx, "waiters", None)
+        if service is None:
+            return _fail("Personal no disponible")
+        try:
+            waiter = service.delete_waiter(waiter_id)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        role_label = "Cocina" if waiter.get("role") == "cocina" else "Mesero"
+        return _ok(waiter=waiter,
+                   message=f"{role_label} «{waiter['name']}» eliminado.")
+
     @Slot(int, str, result="QVariantMap")
     def set_pin(self, waiter_id: int, pin: str) -> dict:
         service = getattr(self.ctx, "waiters", None)
