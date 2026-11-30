@@ -60,7 +60,7 @@ hiddenimports = [
 # entre sí desde código nativo: PyInstaller no los ve todos por análisis.
 from PyInstaller.utils.hooks import collect_submodules  # noqa: E402
 
-hiddenimports += collect_submodules("zeroconf") + ["ifaddr"]
+hiddenimports += collect_submodules("zeroconf") + ["ifaddr", "app.core.network.broadcast"]
 if WIN:
     hiddenimports += [
         "win32print",

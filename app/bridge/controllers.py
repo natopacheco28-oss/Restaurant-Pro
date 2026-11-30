@@ -1760,9 +1760,31 @@ class ComandaController(_Base):
             ip = best_lan_ip(confirmed)
         except Exception:
             ip = "127.0.0.1"
+        # TODAS las IP utilizables (Ethernet, WiFi, …): la APK puede llegar
+        # por cualquiera de la misma red; se muestran todas con su tipo.
+        try:
+            from app.core.network.discovery import local_ipv4_details
+
+            details = local_ipv4_details()
+        except Exception:
+            details = []
+        addresses = []
+        for d in details:
+            addresses.append(dict(d, confirmed=bool(confirmed) and d["ip"] == confirmed,
+                                  best=d["ip"] == ip))
+        if ip and not ip.startswith("127.") and ip not in [d["ip"] for d in addresses]:
+            addresses.insert(0, {"ip": ip, "kind": "otro", "kindLabel": "Red",
+                                 "adapter": "", "primary": False, "virtual": False,
+                                 "confirmed": bool(confirmed) and ip == confirmed,
+                                 "best": True})
+        addresses.sort(key=lambda d: (not d.get("best"), bool(d.get("virtual"))))
         return {
             "ip": ip,
-            "ips": [ip],
+            "ips": [d["ip"] for d in addresses] or [ip],
+            "addresses": addresses,
+            "broadcast": (server.broadcast_status()
+                          if server is not None and hasattr(server, "broadcast_status")
+                          else {"state": "unavailable", "message": "", "port": 0}),
             "ip_confirmed": bool(confirmed) and ip == confirmed,
             "port": int(server.port) if server else 5510,
             "running": bool(server.is_running()) if server else False,
@@ -1876,7 +1898,7 @@ class ComandaController(_Base):
             self.ctx.settings.set("comandas.discovery_name", label)
             server = getattr(self.ctx, "comanda_server", None)
             if server is not None and server.is_running() and server.advertiser:
-                server.advertiser.publish(server.port)   # re-anuncia o retira
+                server._advertise()   # re-anuncia (mDNS + broadcast) o retira
             return {"message": (f"La APK verá esta PC como «{instance_name(label)}»."
                                 if enabled else
                                 "Detección automática desactivada. La APK puede "

@@ -4,10 +4,13 @@ NUNCA se aplican en silencio: el programa pregunta al usuario y, si acepta,
 Windows muestra su propio aviso de administrador (UAC). Solo entonces se
 ejecuta el script que crea las reglas.
 
-Reglas que se crean (entrantes, solo para ESTE programa, perfiles Privado y
-Dominio — nunca en redes Públicas):
-    * «Restaurant Pro - comandas (TCP <puerto>)»     TCP <puerto configurado>
-    * «Restaurant Pro - deteccion mDNS (UDP 5353)»   UDP 5353
+Reglas que se crean (entrantes, solo para ESTE programa y solo desde la RED
+LOCAL: «LocalSubnet» + rangos privados 10/8, 172.16/12, 192.168/16; en
+cualquier perfil, porque Windows suele marcar una conexión Ethernet nueva
+como «Pública» y con reglas solo Privadas la APK seguía bloqueada):
+    * «Restaurant Pro - comandas (TCP <puerto>)»       TCP <puerto configurado>
+    * «Restaurant Pro - deteccion mDNS (UDP 5353)»     UDP 5353
+    * «Restaurant Pro - deteccion broadcast (UDP 5510)» UDP 5510
 Además, si Windows guardó reglas de BLOQUEO entrantes para este mismo
 programa (por haber pulsado «Cancelar» en el aviso del firewall la primera
 vez), se DESACTIVAN (no se borran) porque un bloqueo gana a cualquier
@@ -33,7 +36,11 @@ RULE_GROUP = "Restaurant Pro"
 RULE_TCP_PREFIX = "Restaurant Pro - comandas"
 RULE_MDNS = "Restaurant Pro - deteccion mDNS (UDP 5353)"
 MDNS_PORT = 5353
-PROFILES = "Private,Domain"
+BROADCAST_PORT = 5510
+RULE_BROADCAST = f"Restaurant Pro - deteccion broadcast (UDP {BROADCAST_PORT})"
+PROFILES = "Any"
+# Solo equipos de la red local pueden conectarse (nunca desde internet).
+REMOTE_ADDRESSES = ("LocalSubnet", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 STATUS_TIMEOUT = 25
 APPLY_TIMEOUT = 120
 ERROR_CANCELLED = 1223          # ERROR_CANCELLED: el usuario dijo «No» en UAC
@@ -64,7 +71,8 @@ def _ps_quote(value: str) -> str:
 # ----------------------------------------------------------------------
 
 def status_script(port: int, ip: str = "") -> str:
-    names = ", ".join(_ps_quote(n) for n in (tcp_rule_name(port), RULE_MDNS))
+    names = ", ".join(_ps_quote(n) for n in (tcp_rule_name(port), RULE_MDNS,
+                                             RULE_BROADCAST))
     return f"""
 $ErrorActionPreference = 'SilentlyContinue'
 $out = @{{ rules = @{{}}; blocks = 0; category = '' }}
@@ -76,6 +84,8 @@ foreach ($n in @({names})) {{
       port    = [string](($r | Get-NetFirewallPortFilter).LocalPort)
       enabled = [string]$r.Enabled
       action  = [string]$r.Action
+      profile = [string]$r.Profile
+      remote  = [string]((($r | Get-NetFirewallAddressFilter).RemoteAddress) -join ',')
     }}
   }}
 }}
@@ -110,32 +120,41 @@ def evaluate(raw: dict, port: int, program: Optional[str] = None) -> dict:
         rule = rules.get(name)
         if not rule:
             return False
+        # Reglas antiguas (solo Privado/Dominio) no sirven si Windows marcó
+        # la red como Pública: se ofrecen de nuevo. Sin «profile» en la
+        # respuesta (versiones previas del estado) no se exige.
+        profile = str(rule.get("profile", "Any") or "Any").lower()
         return (str(rule.get("enabled", "")).lower() == "true"
                 and str(rule.get("action", "")).lower() == "allow"
                 and _norm(rule.get("program", "")) == _norm(program)
-                and str(rule.get("port", "")).strip() == str(int(want_port)))
+                and str(rule.get("port", "")).strip() == str(int(want_port))
+                and ("any" in profile or "public" in profile))
 
     tcp_ok = rule_ok(tcp_rule_name(port), port)
     mdns_ok = rule_ok(RULE_MDNS, MDNS_PORT)
+    bcast_ok = rule_ok(RULE_BROADCAST, BROADCAST_PORT)
     blocks = int(raw.get("blocks") or 0)
     category = str(raw.get("category") or "")
     public = category.lower() == "public"
     if not tcp_ok:
         problems.append(f"falta permitir TCP {int(port)} (comandas)")
     if not mdns_ok:
-        problems.append("falta permitir UDP 5353 (detección)")
+        problems.append("falta permitir UDP 5353 (detección mDNS)")
+    if not bcast_ok:
+        problems.append(f"falta permitir UDP {BROADCAST_PORT} (detección por broadcast)")
     if blocks:
         problems.append(f"Windows tiene {blocks} regla(s) que BLOQUEAN este programa")
-    if public:
-        problems.append("la red está como «Pública»")
-    ok = tcp_ok and mdns_ok and not blocks and not public
+    # La red «Pública» ya NO es un problema: las reglas valen en cualquier
+    # perfil, limitadas a la red local.
+    ok = tcp_ok and mdns_ok and bcast_ok and not blocks
     if ok:
-        message = (f"Firewall listo: TCP {int(port)} y UDP 5353 permitidos para "
-                   "Restaurant Pro en redes privadas.")
+        message = (f"Firewall listo: TCP {int(port)}, UDP 5353 y UDP {BROADCAST_PORT} "
+                   "permitidos para Restaurant Pro desde la red local "
+                   "(Ethernet o WiFi).")
     else:
         message = "Firewall: " + "; ".join(problems) + "."
     return {"supported": True, "checked": True, "ok": ok, "tcp": tcp_ok,
-            "mdns": mdns_ok, "blocks": blocks, "category": category,
+            "mdns": mdns_ok, "broadcast": bcast_ok, "blocks": blocks, "category": category,
             "public": public, "port": int(port), "message": message}
 
 
@@ -186,17 +205,22 @@ def apply_script(port: int, program: str, result_file: str, ip: str = "",
 $ErrorActionPreference = 'Stop'
 $result = {_ps_quote(result_file)}
 $exe = {_ps_quote(program)}
+$remote = @({", ".join(_ps_quote(a) for a in REMOTE_ADDRESSES)})
 $private = 0
 try {{
   Get-NetFirewallRule -Group {_ps_quote(RULE_GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   New-NetFirewallRule -DisplayName {_ps_quote(tcp_rule_name(port))} -Group {_ps_quote(RULE_GROUP)} `
     -Description 'Comandas de Restaurant Pro Movil (APK) en la red local.' `
     -Direction Inbound -Action Allow -Protocol TCP -LocalPort {int(port)} `
-    -Program $exe -Profile {PROFILES} | Out-Null
+    -Program $exe -Profile {PROFILES} -RemoteAddress $remote | Out-Null
   New-NetFirewallRule -DisplayName {_ps_quote(RULE_MDNS)} -Group {_ps_quote(RULE_GROUP)} `
     -Description 'Deteccion automatica (mDNS) para que la APK encuentre esta PC.' `
     -Direction Inbound -Action Allow -Protocol UDP -LocalPort {MDNS_PORT} `
-    -Program $exe -Profile {PROFILES} | Out-Null
+    -Program $exe -Profile {PROFILES} -RemoteAddress $remote | Out-Null
+  New-NetFirewallRule -DisplayName {_ps_quote(RULE_BROADCAST)} -Group {_ps_quote(RULE_GROUP)} `
+    -Description 'Deteccion por broadcast para que la APK encuentre esta PC (Ethernet o WiFi).' `
+    -Direction Inbound -Action Allow -Protocol UDP -LocalPort {BROADCAST_PORT} `
+    -Program $exe -Profile {PROFILES} -RemoteAddress $remote | Out-Null
   $n = 0
   $blocked = Get-NetFirewallApplicationFilter -Program $exe -ErrorAction SilentlyContinue |
              Get-NetFirewallRule -ErrorAction SilentlyContinue |
@@ -287,8 +311,9 @@ def apply_rules(port: int, ip: str = "", make_private: bool = False,
             if private:
                 extra.append("la red quedó como «Privada»")
             return {"ok": True, "unblocked": unblocked, "private": private,
-                    "message": (f"Firewall configurado: TCP {int(port)} y UDP 5353 "
-                                "permitidos para Restaurant Pro en redes privadas"
+                    "message": (f"Firewall configurado: TCP {int(port)}, UDP 5353 y "
+                                f"UDP {BROADCAST_PORT} permitidos para Restaurant Pro "
+                                "desde la red local"
                                 + (" (" + "; ".join(extra) + ")" if extra else "") + ".")}
         detail = text[6:] if text.startswith("ERROR") else (text or f"código {code}")
         return {"ok": False, "message": f"No se pudo configurar el firewall: {detail}"}

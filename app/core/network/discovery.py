@@ -98,7 +98,9 @@ def _adapter_ipv4() -> list[tuple[str, str]]:
         import ifaddr  # noqa: PLC0415
 
         for adapter in ifaddr.get_adapters():
-            label = f"{adapter.nice_name or ''} {adapter.name or ''}".lower()
+            # «Descripción | nombre interno»: la descripción se muestra en
+            # Configuración; ambas sirven para reconocer WiFi/Ethernet/virtual.
+            label = f"{adapter.nice_name or ''} | {adapter.name or ''}"
             for ip in adapter.ips:
                 if isinstance(ip.ip, str):
                     out.append((ip.ip, label))
@@ -107,31 +109,80 @@ def _adapter_ipv4() -> list[tuple[str, str]]:
     return out
 
 
+_WIFI_WORDS = ("wi-fi", "wifi", "wireless", "wlan", "802.11", "wlp", "wlo")
+_ETHERNET_WORDS = ("ethernet", "gbe", "gigabit", "family controller", "pcie fe",
+                   "10/100", "lan ", "eth", "enp", "eno", "ens", "usb lan")
+
+
+def adapter_kind(label: str = "", ip: str = "") -> str:
+    """«wifi», «ethernet», «virtual» u «otro» según el nombre del adaptador."""
+    low = f" {label or ''} ".lower()
+    if any(word in low for word in _VIRTUAL_NAMES) or (
+            ip and str(ip).startswith(_VIRTUAL_PREFIXES) and not label):
+        return "virtual"
+    if any(word in low for word in _WIFI_WORDS):
+        return "wifi"
+    if any(word in low for word in _ETHERNET_WORDS):
+        return "ethernet"
+    if ip and str(ip).startswith(_VIRTUAL_PREFIXES):
+        return "virtual"
+    return "otro"
+
+
+KIND_LABELS = {"wifi": "WiFi", "ethernet": "Ethernet", "virtual": "Virtual",
+               "otro": "Red"}
+
+
+def local_ipv4_details(primary: Optional[str] = None,
+                       adapters: Optional[list[tuple[str, str]]] = None) -> list[dict]:
+    """TODAS las IPv4 utilizables de esta PC con su tipo de adaptador.
+
+    Orden: la de la ruta principal, luego las reales (Ethernet/WiFi/otras) y
+    al final las virtuales. La de la ruta principal NUNCA se toma como
+    virtual: es la que llega al router (p. ej. Ethernet detrás de un
+    conmutador de Hyper-V o una red de oficina 172.16–31.x).
+    """
+    primary = _primary_ipv4() if primary is None else primary
+    adapters = _adapter_ipv4() if adapters is None else adapters
+    labels: dict[str, str] = {}
+    for ip, label in adapters:
+        labels.setdefault(str(ip), str(label or ""))
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    def add(ip: str, label: str, is_primary: bool) -> None:
+        ip = str(ip or "").strip()
+        if not is_usable_ipv4(ip) or ip in seen:
+            return
+        seen.add(ip)
+        kind = adapter_kind(label, ip)
+        if is_primary and kind == "virtual":
+            # p. ej. «vEthernet (Externo)»: Ethernet real puenteada por Hyper-V
+            kind = "ethernet" if "ethernet" in str(label).lower() else "otro"
+        shown = str(label or "").split(" | ")[0]
+        out.append({"ip": ip, "kind": kind, "kindLabel": KIND_LABELS[kind],
+                    "adapter": " ".join(shown.split())[:60],
+                    "primary": bool(is_primary), "virtual": kind == "virtual"})
+
+    if primary:
+        add(primary, labels.get(primary, ""), True)
+    for ip, label in adapters:
+        add(ip, label, False)
+    out.sort(key=lambda d: (not d["primary"], d["virtual"]))
+    return out
+
+
 def local_ipv4_addresses(primary: Optional[str] = None,
                          adapters: Optional[list[tuple[str, str]]] = None) -> list[str]:
     """IPv4 a anunciar, la de la ruta principal primero.
 
     Descarta loopback, 0.0.0.0, APIPA y públicas. Los adaptadores virtuales
-    solo se usan si no hay ningún adaptador real con red.
+    solo se usan si no hay ningún adaptador real con red. Con Ethernet y
+    WiFi a la vez se anuncian AMBAS.
     """
-    primary = _primary_ipv4() if primary is None else primary
-    adapters = _adapter_ipv4() if adapters is None else adapters
-    real: list[str] = []
-    virtual: list[str] = []
-
-    def add(ip: str, label: str = "") -> None:
-        if not is_usable_ipv4(ip) or ip in real or ip in virtual:
-            return
-        low = (label or "").lower()
-        is_virtual = ip.startswith(_VIRTUAL_PREFIXES) or any(
-            word in low for word in _VIRTUAL_NAMES)
-        (virtual if is_virtual else real).append(ip)
-
-    if primary:
-        add(primary)
-    for ip, label in adapters:
-        add(ip, label)
-    return real or virtual
+    details = local_ipv4_details(primary, adapters)
+    real = [d["ip"] for d in details if not d["virtual"]]
+    return real or [d["ip"] for d in details]
 
 
 # ----------------------------------------------------------------------

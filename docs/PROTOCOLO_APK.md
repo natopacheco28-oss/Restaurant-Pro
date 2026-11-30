@@ -36,6 +36,17 @@ protocolo TCP sin cambios**. El TXT indica compatibilidad, no autentica.
 La conexión manual por IP:puerto sigue siendo válida. Detalles, firewall y
 pruebas: [`DESCUBRIMIENTO_MDNS.md`](DESCUBRIMIENTO_MDNS.md).
 
+### Detección por broadcast UDP (respaldo, PC por cable)
+
+Si el router no pasa mDNS entre Ethernet y WiFi, la APK envía por UDP al
+puerto **5510**, a `255.255.255.255` **y** al broadcast de su subred:
+`{"action":"discover","app":"restaurant-pro"}`. La PC responde por UDP a la
+IP:puerto de origen con
+`{"app":"restaurant-pro","protocol":2,"name":"…","port":<tcp>,"ip":"…","ips":[…]}`.
+La APK usa la **IP de origen** de la respuesta y el `port`, y verifica con
+`ping`. Tampoco autentica. Detalles en
+[`DESCUBRIMIENTO_MDNS.md`](DESCUBRIMIENTO_MDNS.md) §4 bis.
+
 ### Cómo se respeta el límite de 64 KiB
 - **`comandas`**: si la lista no cabe, se omiten campos redundantes en este
   orden: `items_text`, `device`, `customer_phone`, `customer_points`,

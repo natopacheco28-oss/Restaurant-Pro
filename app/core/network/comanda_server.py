@@ -83,7 +83,8 @@ class ComandaServer:
                  customer_service: Any = None,
                  waiter_service: Any = None,
                  menu_sync: Any = None,
-                 advertiser: Any = None) -> None:
+                 advertiser: Any = None,
+                 broadcast: Any = None) -> None:
         self._service = comanda_service
         self._catalog = catalog_service
         self._bus = bus
@@ -115,6 +116,16 @@ class ComandaServer:
             except Exception:  # noqa: BLE001 — sin anuncio, el servidor sigue
                 advertiser = None
         self.advertiser = advertiser
+        # Respaldo de mDNS: responde búsquedas por broadcast UDP (pasa entre
+        # Ethernet y WiFi aunque el router filtre el multicast).
+        if broadcast is None:
+            try:
+                from app.core.network.broadcast import BroadcastResponder  # noqa: PLC0415
+
+                broadcast = BroadcastResponder(settings, tcp_port=lambda: self.port)
+            except Exception:  # noqa: BLE001
+                broadcast = None
+        self.broadcast = broadcast
 
     # ------------------------------------------------------------------
     # Ciclo de vida
@@ -152,7 +163,14 @@ class ComandaServer:
                 return True
             try:
                 server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    # Windows: con SO_REUSEADDR una SEGUNDA copia del programa
+                    # podía abrir el mismo puerto y quedarse con las
+                    # conexiones de la APK. Exclusivo = la segunda falla.
+                    server.setsockopt(socket.SOL_SOCKET,
+                                      socket.SO_EXCLUSIVEADDRUSE, 1)
+                else:
+                    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 server.bind(("0.0.0.0", self.port))
                 server.listen(8)
                 server.settimeout(1.0)
@@ -187,6 +205,22 @@ class ComandaServer:
             from app.application import log  # noqa: PLC0415
 
             log.warning("mDNS: no se pudo iniciar el anuncio: %s", exc)
+        try:
+            if self.broadcast is not None:
+                self.broadcast.stop()           # aplica cambios de ajustes
+                self.broadcast.start()
+        except Exception as exc:  # noqa: BLE001
+            from app.application import log  # noqa: PLC0415
+
+            log.warning("Broadcast: no se pudo iniciar: %s", exc)
+
+    def broadcast_status(self) -> dict:
+        try:
+            if self.broadcast is not None:
+                return self.broadcast.status()
+        except Exception as exc:  # noqa: BLE001
+            return {"state": "error", "message": str(exc), "port": 0}
+        return {"state": "unavailable", "message": "", "port": 0}
 
     def discovery_status(self) -> dict:
         """Estado de la detección automática para la interfaz."""
@@ -212,6 +246,11 @@ class ComandaServer:
         try:
             if self.advertiser is not None:
                 self.advertiser.withdraw()
+        except Exception:
+            pass
+        try:
+            if self.broadcast is not None:
+                self.broadcast.stop()
         except Exception:
             pass
         with self._lock:

@@ -16,14 +16,17 @@ from app.core.network import firewall as fw
 EXE = r"C:\Restaurant Pro\RestaurantePro.exe"
 
 
-def _raw(tcp=True, mdns=True, port=5510, program=EXE, blocks=0, category="Private"):
+def _raw(tcp=True, mdns=True, port=5510, program=EXE, blocks=0, category="Private",
+         bcast=True, profile="Any"):
     rules = {}
+    common = {"program": program, "enabled": "True", "action": "Allow",
+              "profile": profile, "remote": "LocalSubnet,10.0.0.0/8"}
     if tcp:
-        rules[fw.tcp_rule_name(port)] = {"program": program, "port": str(port),
-                                         "enabled": "True", "action": "Allow"}
+        rules[fw.tcp_rule_name(port)] = dict(common, port=str(port))
     if mdns:
-        rules[fw.RULE_MDNS] = {"program": program, "port": "5353",
-                               "enabled": "True", "action": "Allow"}
+        rules[fw.RULE_MDNS] = dict(common, port="5353")
+    if bcast:
+        rules[fw.RULE_BROADCAST] = dict(common, port="5510")
     return {"rules": rules, "blocks": blocks, "category": category}
 
 
@@ -65,10 +68,26 @@ class TestEvaluate:
         assert st["ok"] is False and st["blocks"] == 2
         assert "BLOQUEAN" in st["message"]
 
-    def test_public_network_reported(self):
+    def test_public_network_is_not_a_problem_anymore(self):
+        # Ethernet nueva = «Pública» en Windows: las reglas valen igual
         st = fw.evaluate(_raw(category="Public"), 5510, EXE)
-        assert st["ok"] is False and st["public"] is True
-        assert "Pública" in st["message"]
+        assert st["ok"] is True and st["public"] is True
+
+    def test_old_private_only_rules_are_offered_again(self):
+        st = fw.evaluate(_raw(profile="Domain, Private"), 5510, EXE)
+        assert st["ok"] is False and st["tcp"] is False and st["mdns"] is False
+
+    def test_profile_including_public_is_ok(self):
+        assert fw.evaluate(_raw(profile="Domain, Private, Public"), 5510, EXE)["ok"]
+
+    def test_missing_broadcast_rule(self):
+        st = fw.evaluate(_raw(bcast=False), 5510, EXE)
+        assert st["ok"] is False and st["broadcast"] is False
+        assert "UDP 5510" in st["message"]
+
+    def test_broadcast_rule_is_fixed_port_even_if_tcp_changes(self):
+        st = fw.evaluate(_raw(port=6000), 6000, EXE)
+        assert st["ok"] is True and st["broadcast"] is True
 
 
 class TestScripts:
@@ -77,8 +96,12 @@ class TestScripts:
         assert "-Protocol TCP -LocalPort 5599" in script
         assert "-Protocol UDP -LocalPort 5353" in script
         assert "-Direction Inbound -Action Allow" in script
-        assert "-Profile Private,Domain" in script
-        assert "Public" not in script.split("-Profile")[1].split("\n")[0]
+        assert "-Protocol UDP -LocalPort 5510" in script
+        # cualquier perfil (Ethernet «Pública»), pero solo desde la red local
+        assert script.count("-Profile Any -RemoteAddress $remote") == 3
+        assert "$remote = @('LocalSubnet', '10.0.0.0/8', '172.16.0.0/12', " \
+               "'192.168.0.0/16')" in script
+        assert "-RemoteAddress Any" not in script
         assert f"$exe = '{EXE}'" in script
         # solo borra/reemplaza reglas de SU grupo
         assert "Get-NetFirewallRule -Group 'Restaurant Pro'" in script

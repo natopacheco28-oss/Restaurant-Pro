@@ -21,7 +21,7 @@ DialogWindow {
     function openWith(status) {
         st = status || ({})
         waiting = false
-        privateCheck.checked = !!st.public
+        privateCheck.checked = false
         open()
     }
 
@@ -62,13 +62,16 @@ DialogWindow {
                 id: rulesCol
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
                 spacing: 6
-                Text { text: "Se permitirá, solo para este programa y en redes privadas:"
+                Text { text: "Se permitirá, solo para este programa y solo desde la red local " +
+                             "(Ethernet o WiFi, aunque Windows la marque como «Pública»):"
                        font.pixelSize: 12; color: T.textSec; wrapMode: Text.WordWrap
                        Layout.fillWidth: true }
                 RuleLine { ok: !!dialog.st.tcp
                            text: "TCP " + (dialog.st.port || 5510) + " — comandas de la APK" }
                 RuleLine { ok: !!dialog.st.mdns
                            text: "UDP 5353 — detección automática (mDNS)" }
+                RuleLine { ok: !!dialog.st.broadcast
+                           text: "UDP 5510 — detección por broadcast (PC por cable)" }
                 RuleLine {
                     visible: (dialog.st.blocks || 0) > 0
                     ok: false
@@ -82,13 +85,15 @@ DialogWindow {
             id: privateCheck
             visible: !!dialog.st.public
             font.pixelSize: 12
-            text: "Marcar la red de esta PC como «Privada» (ahora está como «Pública»)"
+            Layout.fillWidth: true
+            text: "Además, marcar la red como «Privada» (opcional)"
         }
 
         Text {
             Layout.fillWidth: true
-            text: "Windows te pedirá permiso de administrador. No se abre nada en redes " +
-                  "públicas. Puedes cambiarlo después en Configuración → Cocina / Red."
+            text: "Windows te pedirá permiso de administrador. Solo pueden conectarse " +
+                  "equipos de tu red local (nunca desde internet). Puedes cambiarlo " +
+                  "después en Configuración → Cocina / Red."
             font.pixelSize: 11
             color: T.textSec
             wrapMode: Text.WordWrap

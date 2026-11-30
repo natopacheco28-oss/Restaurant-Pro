@@ -81,9 +81,52 @@ def _selftest_mdns(out_path: str) -> int:
         lines.append(f"zeroconf {zeroconf.__version__} OK")
         lines.append(f"servicio {info.name} puerto {info.port} TXT {info.properties}")
         lines.append(f"IPv4 locales: {discovery.local_ipv4_addresses()}")
+        for d in discovery.local_ipv4_details():
+            lines.append(f"  adaptador {d['kindLabel']}: {d['ip']} ({d['adapter']})"
+                         + (" principal" if d["primary"] else ""))
     except Exception as exc:  # noqa: BLE001
         lines.append(f"ERROR: {type(exc).__name__}: {exc}")
         code = 3
+    # Detección por broadcast UDP dentro del EXE: respuesta real por socket
+    try:
+        import json as _json
+        import socket as _socket
+
+        from app.core.network import broadcast, discovery
+
+        resp = broadcast.BroadcastResponder(None, force_enabled=True, udp_port=0,
+                                            tcp_port=lambda: 5510,
+                                            name=lambda: "Restaurant Pro - CI")
+        if not resp.start():
+            raise RuntimeError(resp.status().get("message"))
+        try:
+            targets = [("127.0.0.1", True)] + [
+                (ip, False) for ip in discovery.local_ipv4_addresses()]
+            for ip, required in targets:
+                sock = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
+                sock.settimeout(3)
+                try:
+                    sock.sendto(b'{"action":"discover","app":"restaurant-pro"}',
+                                (ip, resp.udp_port))
+                    data, src = sock.recvfrom(4096)
+                    reply = _json.loads(data)
+                    lines.append(f"broadcast {ip}: respuesta de {src[0]} -> "
+                                 f"{reply.get('name')} ip={reply.get('ip')} "
+                                 f"puerto={reply.get('port')}")
+                    if reply.get("app") != "restaurant-pro":
+                        raise RuntimeError("respuesta inesperada")
+                except Exception as exc:  # noqa: BLE001
+                    lines.append(f"broadcast {ip}: sin respuesta ({exc})")
+                    if required:
+                        raise
+                finally:
+                    sock.close()
+        finally:
+            resp.stop()
+        lines.append("broadcast UDP OK")
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"ERROR broadcast: {type(exc).__name__}: {exc}")
+        code = code or 4
     try:
         Path(out_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
     except OSError:

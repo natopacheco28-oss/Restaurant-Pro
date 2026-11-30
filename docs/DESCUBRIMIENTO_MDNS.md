@@ -43,7 +43,13 @@ cuenta como repetido.
   DHCP o desconectado), multicast y direcciones públicas.
 - Adaptadores virtuales (VirtualBox, VMware, Hyper-V/WSL `vEthernet`, Docker,
   VPN tipo Tailscale/ZeroTier) **solo se usan si no hay ningún adaptador
-  real**, porque los teléfonos no los alcanzan.
+  real**, porque los teléfonos no los alcanzan. Excepción: la IP de la **ruta
+  principal nunca se toma como virtual** (Ethernet puenteada por un
+  conmutador de Hyper-V, redes de oficina 172.16–31.x).
+- Con **Ethernet y WiFi a la vez** se anuncian **las dos**.
+- Configuración → Cocina / Red muestra **todas** las IP utilizables con su
+  tipo (Ethernet, WiFi, Red, Virtual), el nombre del adaptador, la
+  «Recomendada» y la «Verificada» (a la que ya se conectó una APK).
 - zeroconf se abre **solo en esas interfaces** y solo IPv4.
 - **Cambios de red**: cada 15 s se revisan las direcciones. Si cambian (otro
   WiFi, se conecta/desconecta el cable), se retira el anuncio viejo y se
@@ -84,14 +90,60 @@ la línea `mDNS: …`:
 Para desactivarlo: interruptor en Configuración, o variable de entorno
 `RESTPRO_NO_MDNS=1` (uso técnico).
 
+## 4 bis. Respaldo: búsqueda por broadcast UDP (PC por cable)
+
+**Problema real**: con la PC conectada por **Ethernet** y el teléfono por
+WiFi, muchos routers domésticos **no pasan multicast** (mDNS) entre el
+puerto de cable y el WiFi. La PC queda invisible para mDNS aunque la IP y
+el puerto funcionen. El **broadcast** sí pasa siempre (el router lo necesita
+para ARP/DHCP).
+
+Por eso, mientras el servidor está activo, la PC también escucha en
+**UDP 5510** (fijo, aunque el puerto TCP se cambie):
+
+```
+APK → broadcast a UDP 5510 (a 255.255.255.255 Y al broadcast de su red,
+      p. ej. 192.168.1.255):
+      {"action":"discover","app":"restaurant-pro"}
+      (también vale el texto RESTAURANT_PRO_DISCOVER)
+PC  → respuesta UDP directa a la IP:puerto de origen:
+      {"app":"restaurant-pro","protocol":2,"name":"Restaurant Pro - Caja",
+       "port":5510,"ip":"192.168.1.40","ips":["192.168.1.40","10.0.50.7"]}
+```
+
+- `ip` es la IP de la PC **en la red del teléfono** (la interfaz por la
+  que sale la respuesta). La **IP de origen** del datagrama es la misma y es
+  la que la APK debe usar; luego verifica con `{"action":"ping"}` por TCP.
+- Solo se responde a IP de origen **privadas** (o 127.0.0.1), con límite de
+  10 respuestas cada 5 s por IP. Sin secretos ni datos del negocio.
+- Usa el mismo interruptor «Detección automática» que mDNS.
+- **Importante para la APK**: enviar también al broadcast de la subred. Si
+  el teléfono usa los datos móviles como ruta principal (WiFi «sin
+  internet»), `255.255.255.255` no sale por el WiFi; la dirección de
+  broadcast de la red sí.
+- Si el puerto UDP 5510 está ocupado (p. ej. otra copia del programa), se
+  informa en Configuración y mDNS y la conexión manual siguen.
+
+Código: `app/core/network/broadcast.py`. Probar desde una laptop de la
+misma red: `python scripts/buscar_pc.py --broadcast --ping`.
+
 ## 5. Firewall de Windows
 
-Se necesita permitir, en redes **Privadas**:
+Se necesita permitir, **desde la red local**:
 
 | Tráfico | Para qué |
 |---------|----------|
-| **UDP 5353** entrante, multicast **224.0.0.251** | mDNS (anuncio y respuestas) |
 | **TCP 5510** entrante (o el puerto configurado) | Comandas de la APK |
+| **UDP 5353** entrante, multicast **224.0.0.251** | mDNS (anuncio y respuestas) |
+| **UDP 5510** entrante | Búsqueda por broadcast (respaldo de mDNS) |
+
+Windows suele marcar una conexión **Ethernet nueva como «Pública»**. Las
+reglas de la versión anterior eran solo para perfiles Privado/Dominio y por
+eso la APK seguía bloqueada con la PC por cable. Ahora valen en **cualquier
+perfil**, pero **solo para equipos de la red local**: `LocalSubnet` más los
+rangos privados 10.0.0.0/8, 172.16.0.0/12 y 192.168.0.0/16 (nunca desde
+internet). Las reglas antiguas se detectan y se vuelve a ofrecer
+configurarlas.
 
 ### Configuración asistida (con permiso del usuario)
 
@@ -102,15 +154,17 @@ El programa **nunca cambia el firewall en silencio**:
    muestra la ventana **«Permitir la conexión de la APK»** con lo que hará.
 2. Solo si pulsas **Permitir**, Windows muestra su aviso de administrador
    (UAC). Si lo rechazas, no se cambia nada.
-3. Se crean, en el grupo «Restaurant Pro», limitadas a **este programa** y a
-   los perfiles **Privado y Dominio** (nunca Público):
+3. Se crean, en el grupo «Restaurant Pro», limitadas a **este programa** y
+   a la **red local** (cualquier perfil):
    - «Restaurant Pro - comandas (TCP <puerto>)»
    - «Restaurant Pro - deteccion mDNS (UDP 5353)»
+   - «Restaurant Pro - deteccion broadcast (UDP 5510)»
 4. Si Windows guardó reglas de **bloqueo** para este programa (por pulsar
    «Cancelar» en su aviso la primera vez), se **desactivan** (no se borran),
    porque un bloqueo gana a cualquier permiso.
-5. Si la red de la PC está como **Pública**, la ventana ofrece (casilla)
-   marcarla como **Privada**; sin esa casilla no se toca.
+5. Si la red de la PC está como **Pública**, la ventana ofrece (casilla
+   opcional, desmarcada) marcarla como **Privada**. Ya no es necesario para
+   la APK.
 6. Volver a aplicar reemplaza solo las reglas del grupo «Restaurant Pro»
    (no se duplican; no se tocan reglas de otros programas).
 
@@ -130,8 +184,10 @@ se ejecuta en CI con el EXE compilado y limpia todo al final).
 PowerShell como administrador, **solo si el dueño del equipo lo aprueba**:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Restaurant Pro - comandas (TCP 5510)" -Group "Restaurant Pro" -Direction Inbound -Protocol TCP -LocalPort 5510 -Profile Private,Domain -Action Allow
-New-NetFirewallRule -DisplayName "Restaurant Pro - deteccion mDNS (UDP 5353)" -Group "Restaurant Pro" -Direction Inbound -Protocol UDP -LocalPort 5353 -Profile Private,Domain -Action Allow
+$red = "LocalSubnet","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"
+New-NetFirewallRule -DisplayName "Restaurant Pro - comandas (TCP 5510)" -Group "Restaurant Pro" -Direction Inbound -Protocol TCP -LocalPort 5510 -Profile Any -RemoteAddress $red -Action Allow
+New-NetFirewallRule -DisplayName "Restaurant Pro - deteccion mDNS (UDP 5353)" -Group "Restaurant Pro" -Direction Inbound -Protocol UDP -LocalPort 5353 -Profile Any -RemoteAddress $red -Action Allow
+New-NetFirewallRule -DisplayName "Restaurant Pro - deteccion broadcast (UDP 5510)" -Group "Restaurant Pro" -Direction Inbound -Protocol UDP -LocalPort 5510 -Profile Any -RemoteAddress $red -Action Allow
 ```
 
 Un antivirus con firewall propio (ESET, Kaspersky, Norton…) puede requerir
@@ -225,9 +281,25 @@ los equipos no se ven entre sí. En ese caso:
   despedida al cerrar.
 
 - Firewall (lógica): estado, puerto cambiado, .exe movido, reglas de
-  bloqueo, red Pública, script sin perfil Público, comillas en rutas, UAC
-  cancelado, error del script, aviso al iniciar solo cuando falta algo,
-  «No volver a preguntar».
+  bloqueo, reglas antiguas solo-privadas → se vuelven a ofrecer, red Pública
+  ya no bloquea, cualquier perfil limitado a la red local, regla UDP 5510,
+  comillas en rutas, UAC cancelado, error del script, aviso al iniciar solo
+  cuando falta algo, «No volver a preguntar».
+- Broadcast UDP (`tests/test_broadcast.py`): peticiones válidas/ inválidas,
+  solo orígenes privados, límite por IP, respuesta sin secretos, puerto que
+  sigue al de Configuración, sockets UDP reales, puerto ocupado, ciclo de
+  vida con el servidor, un fallo del broadcast no rompe el TCP, puerto TCP
+  exclusivo en Windows (`SO_EXCLUSIVEADDRUSE`).
+- Lista de IP: Ethernet + WiFi + virtuales, Ethernet detrás de Hyper-V,
+  redes 172.16–31.x, zona con cobertura de Windows (192.168.137.1).
+- **LAN simulada real** (espacios de red de Linux unidos por un puente, como
+  el switch de un router): «PC» 192.168.1.x y «teléfono» 192.168.1.23.
+  mDNS y broadcast encuentran la PC y el `ping` TCP responde. Con el puente
+  **sin multicast** (como un router que no pasa mDNS entre cable y WiFi):
+  **mDNS falla y el broadcast sí la encuentra**. Cambio de IP de la PC sin
+  reiniciar: re-anuncia sola. PC con dos redes: cada teléfono recibe la IP
+  de su propia red. Sin ruta por defecto, `255.255.255.255` no sale y el
+  broadcast de la subred sí (de ahí la recomendación para la APK).
 - Firewall REAL de Windows en CI (runner con administrador): ver
   `scripts/prueba_firewall_windows.py`.
 
@@ -238,4 +310,6 @@ los equipos no se ven entre sí. En ese caso:
   interactivo (en CI no hay escritorio para aceptarlo).
 - Varias PCs Windows reales en la misma red.
 - Cambio de WiFi/cable en Windows real.
-- Routers con aislamiento de clientes / filtrado de multicast.
+- Routers reales con aislamiento de clientes / filtrado de multicast.
+- La APK todavía no envía la búsqueda por broadcast: necesita el cambio
+  descrito en §4 bis.

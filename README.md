@@ -183,8 +183,14 @@ solo para la lógica de negocio, sobre **SQLite**.
   otra PC: `python scripts/buscar_pc.py 10 --ping`.
 - **Firewall de Windows asistido**: al iniciar, si el firewall bloquearía a la
   APK, el programa pregunta y (con el aviso de administrador de Windows)
-  crea las reglas solo para este programa y redes privadas. También en
+  crea las reglas solo para este programa y solo desde la red local (también
+  si Windows marcó la red Ethernet como «Pública»). También en
   Configuración → Cocina / Red → «Configurar firewall…».
+- **PC por cable o WiFi**: Configuración → Cocina / Red muestra **todas** las
+  IP de la PC (Ethernet, WiFi…). Además de mDNS, la PC responde a la
+  **búsqueda por broadcast UDP 5510**, que pasa aunque el router no deje
+  pasar mDNS entre el cable y el WiFi. Probar desde otra PC:
+  `python scripts/buscar_pc.py --broadcast --ping`.
 - Protocolo exacto: [`docs/PROTOCOLO_APK.md`](docs/PROTOCOLO_APK.md) ·
   riesgos y propuestas de seguridad:
   [`docs/SEGURIDAD_APK.md`](docs/SEGURIDAD_APK.md). Para probar desde

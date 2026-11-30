@@ -72,7 +72,7 @@ jobs:
       - name: Compilar RestaurantePro.exe
         run: pyinstaller restaurante_pro.spec --noconfirm
 
-      - name: Verificar mDNS dentro del EXE (zeroconf empaquetado)
+      - name: Verificar mDNS y broadcast dentro del EXE (zeroconf empaquetado)
         shell: powershell
         run: |
           $out = Join-Path $env:RUNNER_TEMP "mdns-check.txt"

@@ -670,21 +670,105 @@ C.Page {
                                     if (Comandas.firewall.supported) Comandas.check_firewall()
                                 }
                             }
-                            Text { text: "IP de este PC para la APK:"
-                                   font.pixelSize: 13; color: T.text }
-                            Text {
-                                text: String(Comandas.networkCfg.ip || "")
-                                font.pixelSize: 14
-                                font.weight: Font.DemiBold
-                                color: T.accent
-                            }
-                            Text {
-                                text: Comandas.networkCfg.ip_confirmed
-                                      ? "Verificada (una APK ya se conectó)"
-                                      : "(red principal de este PC)"
-                                font.pixelSize: 11
-                                color: Comandas.networkCfg.ip_confirmed
-                                       ? T.success : T.textSec
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        // ---- TODAS las IP de esta PC (Ethernet, WiFi, …) ----
+                        Rectangle {
+                            id: ipBox
+                            objectName: "ipBox"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: ipCol.implicitHeight + 20
+                            radius: Theme.buttonRadius
+                            color: T.subtle
+                            border.width: 1
+                            border.color: T.border
+                            property var rows: Comandas.networkCfg.addresses || []
+                            ColumnLayout {
+                                id: ipCol
+                                anchors { left: parent.left; right: parent.right
+                                          top: parent.top; margins: 10 }
+                                spacing: 6
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Icon { name: "network"; size: 16; color: T.accent }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: ipBox.rows.length > 1
+                                              ? "IP de esta PC para la APK — sirve cualquiera que esté en la misma red que el teléfono:"
+                                              : "IP de esta PC para la APK:"
+                                        font.pixelSize: 13; font.weight: Font.DemiBold
+                                        color: T.text; wrapMode: Text.WordWrap
+                                    }
+                                    AppButton {
+                                        variant: "ghost"; size: "small"
+                                        iconName: "refresh-cw"; text: "Actualizar"
+                                        onClicked: Comandas.networkCfgChanged()
+                                    }
+                                }
+                                Text {
+                                    visible: ipBox.rows.length === 0
+                                    Layout.fillWidth: true
+                                    text: "Esta PC no tiene una red local IPv4 (cable o WiFi). " +
+                                          "Conéctala al router y pulsa «Actualizar»."
+                                    font.pixelSize: 12; color: T.warningText
+                                    wrapMode: Text.WordWrap
+                                }
+                                Repeater {
+                                    model: ipBox.rows
+                                    delegate: RowLayout {
+                                        objectName: "ipRow"
+                                        Layout.fillWidth: true
+                                        spacing: 10
+                                        Icon {
+                                            name: modelData.kind === "wifi" ? "wifi"
+                                                : modelData.kind === "ethernet" ? "ethernet-port"
+                                                : modelData.kind === "virtual" ? "server" : "network"
+                                            size: 16
+                                            color: modelData.virtual ? T.textMuted : T.accent
+                                        }
+                                        Text {
+                                            text: modelData.ip + "  :  " + Comandas.networkCfg.port
+                                            font.pixelSize: 14
+                                            font.weight: Font.DemiBold
+                                            font.family: "monospace"
+                                            color: modelData.virtual ? T.textSec : T.text
+                                            Layout.preferredWidth: 210
+                                        }
+                                        StatusBadge {
+                                            text: modelData.kindLabel
+                                            kind: modelData.virtual ? "neutral" : "info"
+                                            dot: false
+                                        }
+                                        StatusBadge {
+                                            visible: !!modelData.confirmed
+                                            text: "Verificada: una APK ya se conectó"
+                                            kind: "success"
+                                        }
+                                        StatusBadge {
+                                            visible: !modelData.confirmed && !!modelData.best
+                                            text: "Recomendada"
+                                            kind: "success"
+                                            dot: false
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.virtual
+                                                  ? "Adaptador virtual: los teléfonos normalmente no llegan aquí"
+                                                  : (modelData.adapter || "")
+                                            font.pixelSize: 11; color: T.textSec
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Si escribes la IP a mano, elige la que empiece igual que la del " +
+                                          "teléfono (p. ej. teléfono 192.168.1.23 → PC 192.168.1.x)."
+                                    font.pixelSize: 11; color: T.textSec
+                                    wrapMode: Text.WordWrap
+                                }
                             }
                         }
 
@@ -800,6 +884,34 @@ C.Page {
                                         font.pixelSize: 12
                                         color: discoveryBox.ok ? T.successText
                                              : discoveryBox.warn ? T.warningText : T.textSec
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                // ---- Broadcast UDP (respaldo para PC por cable) ----
+                                RowLayout {
+                                    objectName: "broadcastRow"
+                                    Layout.fillWidth: true
+                                    visible: Comandas.networkCfg.running
+                                    spacing: 6
+                                    property var bst: Comandas.networkCfg.broadcast || ({})
+                                    Icon {
+                                        name: parent.bst.state === "listening" ? "circle-check"
+                                            : parent.bst.state === "error" ? "triangle-alert" : "circle-minus"
+                                        size: 14
+                                        color: parent.bst.state === "listening" ? T.success
+                                             : parent.bst.state === "error" ? T.warning : T.textMuted
+                                        Layout.alignment: Qt.AlignTop
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: parent.bst.state === "listening"
+                                              ? "También responde a la búsqueda por broadcast (UDP " +
+                                                (parent.bst.port || 5510) + "): la APK encuentra la PC " +
+                                                "aunque esté por cable y el router no pase mDNS."
+                                              : (parent.bst.message || "Búsqueda por broadcast detenida.")
+                                        font.pixelSize: 12
+                                        color: parent.bst.state === "listening" ? T.successText
+                                             : parent.bst.state === "error" ? T.warningText : T.textSec
                                         wrapMode: Text.WordWrap
                                     }
                                 }
