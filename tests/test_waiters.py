@@ -7,6 +7,7 @@ import socket
 
 import pytest
 
+from app.signals import SignalBus
 from app.core.services.waiter_service import WaiterError, WaiterService
 
 
@@ -400,3 +401,80 @@ class TestStaffRolesAndLogin:
         ips = lan_ips()
         assert isinstance(ips, list) and len(ips) >= 1
         assert all(not ip.startswith("127.") for ip in ips)
+
+
+class TestStaffDelete:
+    """v1.13.0: eliminación PERMANENTE de personal desde la PC."""
+
+    @pytest.fixture()
+    def ctx(self, db, bus, tmp_path, waiters):
+        from app.context import init_context
+        from app.core.backup import BackupManager
+        from app.core.security import SecurityManager
+
+        init_context(
+            settings=None, db=db, bus=bus,
+            security=SecurityManager(tmp_path / "security.key"),
+            backup=BackupManager(
+                db_path=lambda: tmp_path / "test.db",
+                backup_dir=lambda: tmp_path / "backups", keep=3),
+            printer=None, catalog=None, inventory=None, shopping=None,
+            alerts=None, sales=None, stats=None, waiters=waiters)
+        from app.context import ctx as app_ctx
+
+        return app_ctx
+
+    def test_delete_removes_row(self, waiters):
+        row = waiters.add_waiter("Ana López", "1234")
+        removed = waiters.delete_waiter(row["id"])
+        assert removed["name"] == "Ana López"
+        assert waiters.list_waiters() == []
+        assert waiters.list_waiters(only_active=True) == []
+
+    def test_delete_unknown_raises(self, waiters):
+        from app.core.services.waiter_service import WaiterError
+
+        with pytest.raises(WaiterError):
+            waiters.delete_waiter(999)
+
+    def test_delete_cocina_role(self, waiters):
+        row = waiters.add_waiter("Chef Beto", "4321", role="cocina")
+        waiters.delete_waiter(row["id"])
+        assert waiters.list_waiters(role="cocina") == []
+
+    def test_deleted_user_cannot_login(self, waiters):
+        row = waiters.add_waiter("Ana López", "1234")
+        waiters.delete_waiter(row["id"])
+        assert waiters.verify("Ana López", "1234") is None
+
+    def test_comandas_keep_name_after_delete(self, db, waiters):
+        from app.core.services.comanda_service import ComandaService
+
+        comandas = ComandaService(db, SignalBus())
+        row = waiters.add_waiter("Ana López")
+        comanda = comandas.create_comanda(
+            items=[{"name": "Agua", "qty": 1}],
+            waiter=row["name"], waiter_id=row["id"])
+        waiters.delete_waiter(row["id"])
+        stored = comandas.get_comanda(comanda["id"])
+        assert stored["waiter"] == "Ana López"        # texto histórico
+        assert stored["waiter_id"] in (0, None)       # FK limpia
+        # la tabla waiters ya no tiene la fila
+        assert db.one("SELECT * FROM waiters WHERE id = ?", (row["id"],)) \
+            is None
+
+    def test_name_reusable_after_delete(self, waiters):
+        row = waiters.add_waiter("Ana López")
+        waiters.delete_waiter(row["id"])
+        again = waiters.add_waiter("Ana López", "1234")
+        assert again["name"] == "Ana López"
+
+    def test_controller_delete_waiter(self, ctx):
+        from app.bridge.controllers import WaitersController
+
+        ctrl = WaitersController(ctx)
+        r1 = ctrl.add_waiter("Temporal", "1111")
+        assert r1["ok"] is True
+        r2 = ctrl.delete_waiter(r1["waiter"]["id"])
+        assert r2["ok"] is True and "eliminado" in r2["message"]
+        assert len(ctrl.waiters.rows) == 0
