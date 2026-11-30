@@ -31,6 +31,8 @@ WIPE_ORDER = (
 # Se ejecuta dentro de UNA transacción; las tablas quedan vacías pero el
 # esquema intacto, así el programa sigue funcionando limpio («desde cero»).
 FACTORY_WIPE_ORDER = (
+    "expenses",             # referencia a suppliers
+    "suppliers",
     "comandas",             # referencia a customers y waiters (RESTRICT)
     "customer_points",      # hija de customers
     "customers",

@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Cambio de clave maestra (requiere modo edición). */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 380
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     ColumnLayout {
@@ -42,7 +43,7 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.close() }
+            AppButton { variant: "secondary"; text: "Cancelar"; onClicked: dialog.close() }
             AppButton {
                 text: "Cambiar clave"
                 onClicked: {

@@ -179,6 +179,10 @@ def build_context() -> None:
     )
     ctx.licensing = licensing
     ctx.comanda_server = comanda_server
+    # Administración: proveedores y gastos (migración v10)
+    from app.core.services.business_service import BusinessService
+
+    ctx.business = BusinessService(db, bus)
     if comanda_server.enabled:
         comanda_server.start()
 

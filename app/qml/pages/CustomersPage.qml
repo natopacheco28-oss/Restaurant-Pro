@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Clientes: alta, edición, baja y puntos de fidelidad (1 punto por $100 = $1).
@@ -8,60 +9,78 @@ import "../components"
    manualmente y se consulta/ajusta su saldo de puntos. */
 C.Page {
     id: page
-    padding: 16
+    padding: Theme.pageMargin
     background: null
+
+    readonly property var stats: {
+        var rows = Clients.customers.rows, pts = 0, visits = 0, active = 0
+        for (var i = 0; i < rows.length; i++) {
+            pts += Number(rows[i].points || 0)
+            visits += Number(rows[i].visits || 0)
+            if (Number(rows[i].active) === 1) active++
+        }
+        return { points: pts, visits: visits, active: active }
+    }
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.cardGap
 
         SectionHeader {
             Layout.fillWidth: true
             title: "Clientes"
             subtitle: Clients.customers.count + " clientes" +
                       (Clients.enabled ? " · puntos de fidelidad activos"
-                                       : " · puntos apagados (Ajustes → Seguridad)")
+                                       : " · puntos apagados (Configuración › Seguridad)")
             AppButton {
-                iconText: "＋"
+                iconName: "plus"
                 text: "Nuevo cliente"
                 onClicked: window.requireUnlock("nuevoCliente")
             }
         }
 
-        RowLayout {
+        GridLayout {
+            Layout.fillWidth: true
+            columns: page.width < 760 ? 2 : 4
+            columnSpacing: Theme.cardGap
+            rowSpacing: Theme.cardGap
+            StatCard { Layout.fillWidth: true; title: "Clientes"; iconName: "users"
+                       value: String(Clients.customers.count); detail: "Registrados en el sistema" }
+            StatCard { Layout.fillWidth: true; title: "Activos"; iconName: "user-check"; kind: "success"
+                       value: String(page.stats.active); detail: "Disponibles en cobro y comandas" }
+            StatCard { Layout.fillWidth: true; title: "Visitas"; iconName: "repeat"
+                       value: String(page.stats.visits); detail: "Compras acumuladas" }
+            StatCard { Layout.fillWidth: true; title: "Puntos en circulación"; iconName: "star"; kind: "warning"
+                       value: String(page.stats.points)
+                       detail: Clients.enabled ? "1 punto por cada $100" : "Programa de puntos apagado" }
+        }
+
+        Card {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 0
-
-            Card {
-                title: "Clientes registrados"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
 
                 ColumnLayout {
                     anchors.fill: parent
-                    spacing: 8
+                    spacing: 12
 
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
-                        Field {
+                        SearchField {
                             id: searchInput
-                            Layout.preferredWidth: 280
-                            placeholderOverride: "Buscar cliente (nombre o teléfono)…"
-                            onTextChanged: searchTimer.restart()
-                        }
-                        Timer {
-                            id: searchTimer
-                            interval: 220
-                            onTriggered: Clients.refresh(searchInput.text)
+                            objectName: "customerSearch"
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 320
+                            placeholderOverride: "Buscar por nombre o teléfono…"
+                            onSearched: function (text) { Clients.refresh(text) }
                         }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: "Doble clic para ver puntos · requiere desbloquear para editar"
-                            font.pixelSize: 11
+                            text: "Doble clic en un cliente para ver sus puntos"
+                            font.pixelSize: Theme.fontSmall
                             color: T.textSec
-                            visible: !Security.unlocked
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: 320
                         }
                     }
 
@@ -70,15 +89,19 @@ C.Page {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         model: Clients.customers
+                        emptyIcon: "users"
+                        emptyTitle: searchInput.text.length > 0 ? "Sin resultados" : "Sin clientes"
+                        emptyDetail: searchInput.text.length > 0
+                                     ? "Prueba con otro nombre o teléfono."
+                                     : "Registra un cliente o véndele algo: se crea en automático."
                         columns: [
                             { title: "Nombre", role: "name", w: 2.4 },
-                            { title: "Teléfono", role: "phone", w: 1.6 },
+                            { title: "Teléfono", role: "phone", w: 1.6, hideBelow: 640 },
                             { title: "Puntos", role: "points", w: 0.9, fmt: "int", align: "right" },
-                            { title: "Visitas", role: "visits", w: 0.9, fmt: "int", align: "right" },
-                            { title: "Activo", role: "active", w: 1.0, type: "badge", align: "center" },
-                            { title: "", role: "id", w: 1.0, type: "actions", act: "points" },
-                            { title: "", role: "id", w: 1.0, type: "actions", act: "edit" },
-                            { title: "", role: "id", w: 1.0, type: "actions", act: "delete" }
+                            { title: "Visitas", role: "visits", w: 0.9, fmt: "int", align: "right", hideBelow: 720 },
+                            { title: "Estado", role: "active", w: 1.0, type: "badge", align: "center",
+                              badges: { "1": ["Activo", "success"], "0": ["Inactivo", "neutral"] } },
+                            { title: "", role: "id", px: 124, type: "actions", acts: ["points", "edit", "delete"] }
                         ]
                         onRowDoubleClicked: function (index) {
                             var row = Clients.customers.rows[index]
@@ -109,14 +132,6 @@ C.Page {
                         }
                     }
 
-                    EmptyState {
-                        anchors.centerIn: parent
-                        visible: customersTable.count === 0
-                        glyph: "👥"
-                        title: "Sin clientes"
-                        detail: "Registra un cliente o véndele algo: se crea en automático."
-                    }
-                }
             }
         }
     }

@@ -104,24 +104,30 @@ class TestTableModel:
 # ======================================================================
 
 class TestTheme:
-    def test_light_palette_and_toggle(self, ctx):
+    def test_paleta_clara_obligatoria(self, ctx):
         theme = ThemeController(ctx)
         assert theme.isDark is False
+        assert theme.white == "#FFFFFF"
+        assert theme.bg == "#F7F8FA"
+        assert theme.surface == "#FFFFFF"
         assert theme.accent == "#2563EB"
-        assert theme.bg == "#F3F5F8"
-        theme.set_theme("dark")
-        assert theme.isDark is True
-        assert theme.bg == "#0F172A"
-        assert theme.accent == "#3B82F6"
-        assert ctx.settings.get("ui.theme") == "dark"
-        theme.set_theme("light")
+        assert theme.secondary == "#3B82F6"
+        assert theme.text == "#1E293B"
+        assert theme.textSec == "#64748B"
+        assert theme.border == "#E2E8F0"
+        assert theme.success == "#16A34A"
+        assert theme.warning == "#F59E0B"
+        assert theme.danger == "#DC2626"
+
+    def test_sin_modo_oscuro(self, ctx):
+        ctx.settings.set("ui.theme", "dark")      # ajuste heredado
+        theme = ThemeController(ctx)
         assert theme.isDark is False
         assert ctx.settings.get("ui.theme") == "light"
-
-    def test_set_theme_ignores_invalid(self, ctx):
-        theme = ThemeController(ctx)
-        theme.set_theme("black")
+        theme.set_theme("dark")
         assert theme.isDark is False
+        assert theme.bg == "#F7F8FA"
+        assert theme.current_theme() == "light"
 
 
 # ======================================================================

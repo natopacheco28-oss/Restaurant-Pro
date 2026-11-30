@@ -1,179 +1,287 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
-/* Cocina: comandas de los meseros que llegan por la red (APK Android).
-   Flujo: pendiente → en preparación → lista → entregada. */
-Item {
+/*
+ * Pedidos (cocina): comandas de los meseros (APK Android) y manuales.
+ * Flujo: pendiente → en preparación → lista → entregada.
+ *  - Pantallas anchas: tablero de 3 columnas (Pendientes · En preparación · Listas).
+ *  - Pantallas angostas: pestañas por estado con una sola columna.
+ */
+C.Page {
     id: page
-    property int innerTab: 0
+    padding: Theme.pageMargin
+    background: null
+
+    property int innerTab: 0            // compatibilidad (navegación antigua)
+    property int statusTab: 0           // vista angosta: 0 pendiente · 1 preparación · 2 lista
+    readonly property bool board: width >= 960
+
+    readonly property var statuses: [
+        { key: "pendiente", title: "Pendientes", icon: "clock", kind: "warning",
+          next: "en_preparacion", nextText: "Preparar", nextIcon: "chef-hat" },
+        { key: "en_preparacion", title: "En preparación", icon: "flame", kind: "accent",
+          next: "lista", nextText: "Marcar lista", nextIcon: "bell-ring" },
+        { key: "lista", title: "Listas para entregar", icon: "circle-check", kind: "success",
+          next: "entregada", nextText: "Entregada", nextIcon: "check-check" }
+    ]
+
+    function rowsFor(status) {
+        var all = Comandas.open_comandas.rows, out = []
+        for (var i = 0; i < all.length; i++)
+            if (all[i].status === status) out.push(all[i])
+        return out
+    }
+    function countFor(status) {
+        return status === "pendiente" ? Comandas.pendingCount
+             : status === "en_preparacion" ? Comandas.preparingCount : Comandas.readyCount
+    }
+    function toneOf(kind) { return kind === "success" ? T.success : kind === "warning" ? T.warning : T.accent }
+    function toneBgOf(kind) { return kind === "success" ? T.successBg : kind === "warning" ? T.warningBg : T.infoBg }
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.cardGap
 
         SectionHeader {
             Layout.fillWidth: true
-            title: "Cocina"
+            title: "Pedidos"
             subtitle: Comandas.pendingCount + " pendientes · " +
                       Comandas.preparingCount + " en preparación · " +
                       Comandas.readyCount + " listas"
-            Text { text: "Mesa:"; Layout.alignment: Qt.AlignVCenter
-                   font.pixelSize: 12; color: T.textSec }
-            Combo {
-                id: tableFilter
-                Layout.preferredWidth: 150
-                Layout.alignment: Qt.AlignVCenter
-                model: ["Todas"].concat(
-                    Comandas.tables.rows.map(function (t) { return t.name }))
-                onActivated: function (idx) {
-                    Comandas.set_table_filter(idx === 0 ? "" :
-                                              Comandas.tables.rows[idx - 1].name)
-                }
-            }
             AppButton {
-                variant: "ghost"
-                iconText: "🔄"
+                variant: "secondary"
+                iconName: "refresh-cw"
                 text: "Actualizar"
                 onClicked: Comandas.refresh()
             }
             AppButton {
-                variant: "ghost"
-                iconText: "➕"
+                iconName: "plus"
                 text: "Comanda manual"
                 onClicked: manualDialog.open()
             }
         }
 
-        // ---------- tarjetas de comandas activas ----------
-        ListView {
-            id: comandaList
+        // filtros
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            FilterDropdown {
+                id: tableFilter
+                objectName: "kitchenTableFilter"
+                Layout.preferredWidth: 220
+                model: ["Todas las mesas"].concat(
+                    Comandas.tables.rows.map(function (t) { return t.name }))
+                onActivated: function (idx) {
+                    Comandas.set_table_filter(idx === 0 ? "" : Comandas.tables.rows[idx - 1].name)
+                }
+            }
+            TabBar {
+                visible: !page.board
+                Layout.fillWidth: true
+                currentIndex: page.statusTab
+                onActivated: function (i) { page.statusTab = i }
+                tabs: page.statuses.map(function (s) {
+                    return { text: s.title, icon: s.icon, count: page.countFor(s.key) } })
+            }
+            Item { Layout.fillWidth: true; visible: page.board }
+        }
+
+        // tablero
+        RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            model: Comandas.open_comandas
-            spacing: 10
-            clip: true
+            spacing: Theme.cardGap
 
-            delegate: Rectangle {
-                width: comandaList.width
-                height: card.implicitHeight + 18
-                radius: 8
-                color: T.surface
-                border.width: 1
-                border.color: model.status === "lista" ? T.success : T.border
-
-                RowLayout {
-                    id: card
-                    anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 14
-
-                    Rectangle {
-                        Layout.preferredWidth: 62
-                        Layout.fillHeight: true
-                        radius: 6
-                        color: model.status === "lista" ? T.success
-                             : model.status === "en_preparacion" ? T.warning
-                             : T.accent
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: 2
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: "#" + model.folio
-                                font.pixelSize: 15; font.weight: Font.Bold
-                                color: "#FFFFFF"
-                            }
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: model.status === "lista" ? "LISTA"
-                                     : model.status === "en_preparacion" ? "PREPARANDO"
-                                     : "NUEVA"
-                                font.pixelSize: 9; color: "#FFFFFF"; opacity: 0.9
-                            }
-                        }
-                    }
+            Repeater {
+                model: page.statuses
+                delegate: Rectangle {
+                    id: column
+                    readonly property var spec: modelData
+                    readonly property var rows: page.rowsFor(spec.key)
+                    visible: page.board || page.statusTab === index
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    radius: Theme.cardRadius
+                    color: T.subtle
+                    border.width: 1
+                    border.color: T.border
 
                     ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        spacing: 4
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 12
+
                         RowLayout {
-                            spacing: 10
-                            Text { text: model.table_name || "Sin mesa"
-                                   font.pixelSize: 14; font.weight: Font.DemiBold; color: T.text }
-                            Text { text: "Mesero: " + (model.waiter || "—")
-                                   font.pixelSize: 12; color: T.textSec }
-                            Text {
-                                visible: (model.customer_name || "").length > 0
-                                text: "👤 " + model.customer_name +
-                                      " (" + (model.customer_points || 0) + " pts)"
-                                font.pixelSize: 12; color: T.success
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 4
+                            spacing: 8
+                            Rectangle {
+                                width: 28; height: 28; radius: 8
+                                color: page.toneBgOf(column.spec.kind)
+                                Icon { anchors.centerIn: parent; name: column.spec.icon; size: 16
+                                       color: page.toneOf(column.spec.kind) }
                             }
-                            Text { text: model.created_at || ""
-                                   font.pixelSize: 11; color: T.textSec }
+                            Text {
+                                Layout.fillWidth: true
+                                text: column.spec.title
+                                font.pixelSize: Theme.fontNormal
+                                font.weight: Font.DemiBold
+                                color: T.text
+                                elide: Text.ElideRight
+                            }
+                            Rectangle {
+                                height: 22; radius: 11
+                                width: Math.max(22, cnt.implicitWidth + 12)
+                                color: T.surface
+                                border.width: 1
+                                border.color: T.border
+                                Text { id: cnt; anchors.centerIn: parent; text: String(column.rows.length)
+                                       font.pixelSize: Theme.fontSmall; font.weight: Font.DemiBold; color: T.textSec }
+                            }
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: model.items_text
-                            font.pixelSize: 13
-                            color: T.text
-                            wrapMode: Text.WordWrap
-                        }
-                        Text {
-                            visible: (model.note || "").length > 0
-                            text: "Nota: " + model.note
-                            font.pixelSize: 12; color: T.textSec
-                            Layout.fillWidth: true
-                            wrapMode: Text.WordWrap
-                        }
-                    }
 
-                    ColumnLayout {
-                        Layout.alignment: Qt.AlignTop
-                        spacing: 6
-                        AppButton {
-                            visible: model.status === "pendiente"
-                            iconText: "👨‍🍳"
-                            text: "Preparar"
-                            onClicked: Comandas.set_status(model.id, "en_preparacion")
-                        }
-                        AppButton {
-                            visible: model.status === "en_preparacion"
-                            iconText: "🔔"
-                            text: "Marcar lista"
-                            onClicked: Comandas.set_status(model.id, "lista")
-                        }
-                        AppButton {
-                            visible: model.status === "lista"
-                            iconText: "✅"
-                            text: "Entregada"
-                            onClicked: Comandas.set_status(model.id, "entregada")
-                        }
-                        AppButton {
-                            variant: "ghost"
-                            iconText: "✕"
-                            text: "Cancelar"
-                            enabled: model.status !== "entregada"
-                                     && model.status !== "cancelada"
-                            onClicked: Comandas.set_status(model.id, "cancelada")
+                        ListView {
+                            id: list
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            spacing: 10
+                            model: column.rows
+                            boundsBehavior: Flickable.StopAtBounds
+                            C.ScrollBar.vertical: C.ScrollBar { policy: C.ScrollBar.AsNeeded }
+
+                            delegate: Rectangle {
+                                id: orderCard
+                                readonly property var c: modelData
+                                width: list.width
+                                height: body.implicitHeight + 32
+                                radius: Theme.cardRadius - 2
+                                color: T.surface
+                                border.width: 1
+                                border.color: cardMouse.containsMouse ? T.borderStrong : T.border
+
+                                Rectangle {
+                                    anchors { left: parent.left; top: parent.top; bottom: parent.bottom
+                                              topMargin: 10; bottomMargin: 10 }
+                                    width: 3; radius: 2
+                                    color: page.toneOf(column.spec.kind)
+                                }
+                                MouseArea { id: cardMouse; anchors.fill: parent; hoverEnabled: true
+                                            acceptedButtons: Qt.NoButton }
+
+                                ColumnLayout {
+                                    id: body
+                                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Text {
+                                            text: "#" + orderCard.c.folio
+                                            font.pixelSize: Theme.fontNormal
+                                            font.weight: Font.Bold
+                                            color: page.toneOf(column.spec.kind)
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: orderCard.c.table_name || "Sin mesa"
+                                            font.pixelSize: Theme.fontNormal
+                                            font.weight: Font.DemiBold
+                                            color: T.text
+                                            elide: Text.ElideRight
+                                        }
+                                        Icon { name: "clock"; size: 13; color: T.textMuted }
+                                        Text {
+                                            text: String(orderCard.c.created_at || "").substring(11, 16)
+                                            font.pixelSize: Theme.fontSmall
+                                            color: T.textSec
+                                        }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 6
+                                        Icon { name: "user"; size: 13; color: T.textMuted }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: (orderCard.c.waiter || "Sin mesero") +
+                                                  ((orderCard.c.customer_name || "").length > 0
+                                                   ? " · " + orderCard.c.customer_name : "")
+                                            font.pixelSize: Theme.fontSmall
+                                            color: T.textSec
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: T.border }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: orderCard.c.items_text || ""
+                                        font.pixelSize: Theme.fontBody
+                                        color: T.text
+                                        wrapMode: Text.WordWrap
+                                        lineHeight: 1.15
+                                    }
+                                    Rectangle {
+                                        visible: (orderCard.c.note || "").length > 0
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: noteRow.implicitHeight + 12
+                                        radius: 6
+                                        color: T.warningBg
+                                        RowLayout {
+                                            id: noteRow
+                                            anchors { left: parent.left; right: parent.right
+                                                      verticalCenter: parent.verticalCenter; margins: 8 }
+                                            spacing: 6
+                                            Icon { name: "sticky-note"; size: 13; color: T.warningText
+                                                   Layout.alignment: Qt.AlignTop }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: orderCard.c.note || ""
+                                                font.pixelSize: Theme.fontSmall
+                                                color: T.warningText
+                                                wrapMode: Text.WordWrap
+                                            }
+                                        }
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 2
+                                        spacing: 8
+                                        AppButton {
+                                            Layout.fillWidth: true
+                                            size: "small"
+                                            iconName: column.spec.nextIcon
+                                            text: column.spec.nextText
+                                            onClicked: Comandas.set_status(orderCard.c.id, column.spec.next)
+                                        }
+                                        IconButton {
+                                            variant: "danger"
+                                            iconName: "x"
+                                            tip: "Cancelar comanda"
+                                            onClicked: Comandas.set_status(orderCard.c.id, "cancelada")
+                                        }
+                                    }
+                                }
+                            }
+
+                            EmptyState {
+                                anchors.fill: parent
+                                visible: list.count === 0
+                                iconName: column.spec.icon
+                                title: "Sin comandas"
+                                detail: index === 0 ? "Las comandas nuevas de los meseros aparecen aquí."
+                                      : index === 1 ? "Pulsa «Preparar» en una comanda pendiente."
+                                                    : "Aquí verás los platillos listos para servir."
+                            }
                         }
                     }
                 }
             }
         }
-    }
-
-    EmptyState {
-        anchors.centerIn: parent
-        visible: Comandas.open_comandas.count === 0
-        width: Math.min(420, page.width - 80)
-        glyph: "🍳"
-        title: "Sin comandas activas"
-        detail: "Las comandas de los meseros (APK Android) aparecen aquí " +
-                "en cuanto se envían por la red. Puedes probar con " +
-                "«Comanda manual»."
     }
 
     ManualComandaDialog { id: manualDialog }

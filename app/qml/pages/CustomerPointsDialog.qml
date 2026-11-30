@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Puntos de fidelidad de un cliente: saldo, historial (kardex) y ajuste manual. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 480
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     property int customerId: 0
@@ -24,7 +25,7 @@ C.Dialog {
         var rows = Clients.points_history(dialog.customerId)
         for (var i = 0; i < rows.length; i++)
             historyModel.append(rows[i])
-        pointsValue.text = "★ " + currentPoints() + " puntos"
+        pointsValue.text = currentPoints() + " puntos"
     }
 
     function currentPoints() {
@@ -68,7 +69,7 @@ C.Dialog {
                 title: "Saldo actual"
                 Text {
                     id: pointsValue
-                    text: "★ 0 puntos"
+                    text: "0 puntos"
                     font.pixelSize: 18
                     font.weight: Font.Bold
                     color: T.accent
@@ -120,7 +121,7 @@ C.Dialog {
             EmptyState {
                 anchors.centerIn: parent
                 visible: historyModel.count === 0
-                glyph: "★"
+                iconName: "star"
                 title: "Sin movimientos"
                 detail: "Aún no ha ganado ni perdido puntos."
             }
@@ -157,12 +158,12 @@ C.Dialog {
             Layout.fillWidth: true
             spacing: 8
             AppButton {
-                variant: "ghost"
+                variant: "secondary"
                 text: "Añadir puntos"
                 onClicked: adjust(1)
             }
             AppButton {
-                variant: "ghost"
+                variant: "secondary"
                 text: "Quitar puntos"
                 onClicked: adjust(-1)
             }

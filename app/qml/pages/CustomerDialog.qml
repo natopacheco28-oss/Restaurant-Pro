@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Alta/edición de un cliente: nombre, teléfono y notas. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 420
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     property int customerId: 0
@@ -74,7 +75,7 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.reject() }
+            AppButton { variant: "secondary"; text: "Cancelar"; onClicked: dialog.reject() }
             AppButton {
                 text: dialog.customerId > 0 ? "Guardar cambios" : "Registrar cliente"
                 onClicked: {

@@ -1,13 +1,14 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Historial de ventas: tabla + detalle de renglones + reimpresión. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 820
-    height: 540
+    preferredWidth: 820
+    preferredHeight: 540
     standardButtons: C.Dialog.NoButton
     padding: 0
 
@@ -24,7 +25,7 @@ C.Dialog {
                 anchors.leftMargin: 18
                 anchors.rightMargin: 12
                 Text { text: "Historial de ventas"; font.pixelSize: 16; font.weight: Font.DemiBold; color: T.text }
-                IconButton { glyph: "✕"; onClicked: dialog.close() }
+                IconButton { iconName: "x"; onClicked: dialog.close() }
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: T.border }
         }
@@ -82,8 +83,8 @@ C.Dialog {
                 }
                 AppButton {
                     Layout.alignment: Qt.AlignRight
-                    variant: "ghost"
-                    iconText: "🖨"
+                    variant: "secondary"
+                    iconName: "printer"
                     text: "Reimprimir"
                     onClicked: {
                         var row = Pos.history.rows[salesTable.currentRow]

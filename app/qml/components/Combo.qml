@@ -1,41 +1,91 @@
 import QtQuick
 import QtQuick.Controls as C
+import Theme
 
-/* ComboBox estilizado (modelo {label, value} o lista simple). */
+/*
+ * Lista desplegable (40 px, radio 8) — modelo {label, value} o lista simple.
+ *   compact: 36 px (filtros) · iconName: icono Lucide a la izquierda
+ */
 C.ComboBox {
     id: control
     property string label: ""
     property string placeholderText: ""
-    implicitHeight: 34
-    font.pixelSize: 13
+    property bool compact: false
+    property string iconName: ""
+    implicitHeight: compact ? Theme.searchHeight : Theme.fieldHeight
+    implicitWidth: 180
+    font.pixelSize: Theme.fontBody
+    hoverEnabled: true
 
     displayText: currentIndex < 0 && placeholderText.length > 0
                  ? placeholderText : C.ComboBox.displayText
 
     background: Rectangle {
-        radius: 6
+        radius: Theme.fieldRadius
         color: control.enabled ? T.fieldBg : T.disabledBg
-        border.width: control.activeFocus ? 2 : 1
-        border.color: control.activeFocus ? T.accent : T.border
+        border.width: 1
+        border.color: control.activeFocus || control.popup.visible ? T.accent
+                    : control.hovered ? T.borderStrong : T.border
+        Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: Theme.fieldRadius + 3
+            color: "transparent"
+            border.width: 3
+            border.color: Qt.rgba(0.145, 0.388, 0.921, 0.15)
+            visible: control.visualFocus || control.popup.visible
+        }
+        Icon {
+            visible: control.iconName.length > 0
+            name: control.iconName
+            size: Theme.iconButton
+            color: T.textMuted
+            anchors { left: parent.left; leftMargin: Theme.fieldPaddingH
+                      verticalCenter: parent.verticalCenter }
+        }
     }
     contentItem: Text {
-        leftPadding: 10; rightPadding: 30
+        leftPadding: control.iconName.length > 0
+                     ? Theme.fieldPaddingH + Theme.iconButton + 8 : Theme.fieldPaddingH
+        rightPadding: 34
         text: control.displayText
-        font.pixelSize: 13
-        color: control.enabled ? T.text : T.disabledText
+        font.pixelSize: Theme.fontBody
+        color: control.enabled ? (control.currentIndex < 0 ? T.textMuted : T.text)
+                               : T.disabledText
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
-    indicator: Text {
-        anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-        text: "▾"; font.pixelSize: 13; color: T.textSec
+    indicator: Icon {
+        anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+        name: "chevron-down"
+        size: Theme.iconButton
+        color: T.textSec
+        rotation: control.popup.visible ? 180 : 0
+        Behavior on rotation { NumberAnimation { duration: Theme.animFast } }
     }
     popup: C.Popup {
         y: control.height + 4
-        width: Math.max(control.width, 240)
-        implicitHeight: Math.min(contentItem.implicitHeight + 16, 420)
-        padding: 4
-        background: Rectangle { color: T.surface; radius: 8; border.color: T.border; border.width: 1 }
+        width: Math.max(control.width, 220)
+        implicitHeight: Math.min(contentItem.implicitHeight + 12, 360)
+        padding: 6
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.animFast }
+            NumberAnimation { property: "y"; from: control.height; to: control.height + 4
+                              duration: Theme.animFast; easing.type: Easing.OutCubic }
+        }
+        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 90 } }
+        background: Rectangle {
+            color: T.surface; radius: 10; border.color: T.border; border.width: 1
+            Rectangle {   // sombra suave
+                z: -1
+                anchors.fill: parent
+                anchors.topMargin: 4
+                anchors.margins: -1
+                radius: 11
+                color: T.shadow
+            }
+        }
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight
@@ -87,20 +137,22 @@ C.ComboBox {
                         return String(itemDel.model)
                     return ""
                 }
-                width: ListView.width
-                height: 32
+                width: ListView.view ? ListView.view.width : control.width
+                height: 36
                 contentItem: Text {
-                    leftPadding: 8
+                    leftPadding: 4
                     text: itemDel.displayLabel
-                    font.pixelSize: 13
-                    color: itemDel.highlighted ? T.accent : T.text
+                    font.pixelSize: Theme.fontBody
+                    font.weight: control.currentIndex === itemDel.index ? Font.DemiBold : Font.Normal
+                    color: control.currentIndex === itemDel.index ? T.accent : T.text
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                 }
                 highlighted: control.highlightedIndex === itemDel.index
                 background: Rectangle {
-                    radius: 5
-                    color: itemDel.highlighted ? Qt.rgba(0.145, 0.388, 0.921, 0.12) : "transparent"
+                    radius: 6
+                    color: itemDel.highlighted ? T.hover
+                         : control.currentIndex === itemDel.index ? T.selected : "transparent"
                 }
             }
         }
@@ -109,8 +161,9 @@ C.ComboBox {
     Text {
         visible: control.label.length > 0
         text: control.label
-        font.pixelSize: 12
+        font.pixelSize: Theme.fontSmall
+        font.weight: Font.Medium
         color: T.textSec
-        anchors { left: parent.left; bottom: parent.top; bottomMargin: 2 }
+        anchors { left: parent.left; bottom: parent.top; bottomMargin: 4 }
     }
 }

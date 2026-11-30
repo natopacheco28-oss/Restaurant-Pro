@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /*
@@ -10,7 +11,7 @@ import "../components"
  */
 C.Page {
     id: page
-    padding: 16
+    padding: Theme.pageMargin
     background: null
 
     property int innerTab: 0
@@ -24,7 +25,7 @@ C.Page {
     }
 
     // casilla ligada a un ajuste (carga inicial + guardado al alternar)
-    component SettingCheck: C.CheckBox {
+    component SettingCheck: CheckBox {
         property string settingKey: ""
         enabled: Security.unlocked
         font.pixelSize: 12
@@ -34,15 +35,15 @@ C.Page {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.cardGap
 
         SectionHeader {
             Layout.fillWidth: true
-            title: "Ajustes"
-            subtitle: "Restaurante, ticket, impresión y respaldos"
+            title: "Configuración"
+            subtitle: "Datos del negocio, ticket, almacén, seguridad, personal y red"
             AppButton {
-                variant: "ghost"
-                iconText: "🖨"
+                variant: "secondary"
+                iconName: "printer"
                 text: "Imprimir ticket de prueba"
                 onClicked: {
                     var r = SettingsCtl.test_print()
@@ -52,18 +53,15 @@ C.Page {
             }
         }
 
-        RowLayout {
+        TabBar {
+            objectName: "settingsTabs"
             Layout.fillWidth: true
-            spacing: 4
-            Repeater {
-                model: ["Restaurante", "Ticket", "Almacén", "Seguridad",
-                        "Personal", "Cocina / Red", "Respaldos", "Acerca de"]
-                delegate: AppButton {
-                    variant: page.innerTab === index ? "primary" : "subtle"
-                    text: modelData
-                    onClicked: page.innerTab = index
-                }
-            }
+            currentIndex: page.innerTab
+            onActivated: function (i) { page.innerTab = i }
+            tabs: [{ text: "Restaurante", icon: "store" }, { text: "Ticket", icon: "receipt" },
+                   { text: "Almacén", icon: "warehouse" }, { text: "Seguridad", icon: "shield-check" },
+                   { text: "Personal", icon: "id-card" }, { text: "Cocina / Red", icon: "wifi" },
+                   { text: "Respaldos", icon: "database-backup" }, { text: "Acerca de", icon: "info" }]
         }
 
         StackLayout {
@@ -176,14 +174,14 @@ C.Page {
                             RowLayout {
                                 spacing: 8
                                 AppButton {
-                                    variant: "ghost"
-                                    iconText: "🖼"
+                                    variant: "secondary"
+                                    iconName: "image"
                                     text: "Elegir logo…"
                                     onClicked: logoFileDialog.open()
                                 }
                                 AppButton {
-                                    variant: "ghost"
-                                    iconText: "✕"
+                                    variant: "secondary"
+                                    iconName: "x"
                                     text: "Quitar logo"
                                     enabled: Bridge.logoUrl.length > 0
                                     onClicked: Bridge.clear_logo()
@@ -208,6 +206,7 @@ C.Page {
                         color: T.textSec
                         wrapMode: Text.WordWrap
                     }
+                    Item { Layout.fillHeight: true }  // evita que las filas se separen
                 }
             }
 
@@ -334,6 +333,7 @@ C.Page {
                         SettingCheck { id: drawerCheck; settingKey: "ticket.open_drawer"
                                        text: "Abrir cajón" }
                     }
+                    Item { Layout.fillHeight: true }  // evita que las filas se separen
                 }
             }
 
@@ -378,6 +378,7 @@ C.Page {
                                     onEditingFinished: SettingsCtl.set("inventory.alert_interval_min", Number(text || 0)) }
                         }
                     }
+                    Item { Layout.fillHeight: true }  // evita que las filas se separen
                 }
             }
 
@@ -407,7 +408,7 @@ C.Page {
                                                          : lockDialog.open()
                         }
                         AppButton {
-                            variant: "ghost"
+                            variant: "secondary"
                             text: "Cambiar clave maestra…"
                             enabled: Security.unlocked
                             onClicked: changePwDialog.open()
@@ -461,6 +462,7 @@ C.Page {
                             color: SettingsCtl.loyaltyEnabled ? T.success : T.textSec
                         }
                     }
+                    Item { Layout.fillHeight: true }  // evita que las filas se separen
                 }
             }
 
@@ -666,7 +668,7 @@ C.Page {
                         }
                         Text {
                             text: Comandas.networkCfg.ip_confirmed
-                                  ? "✓ verificada (una APK ya se conectó)"
+                                  ? "Verificada (una APK ya se conectó)"
                                   : "(red principal de este PC)"
                             font.pixelSize: 11
                             color: Comandas.networkCfg.ip_confirmed
@@ -746,7 +748,7 @@ C.Page {
                             text: "4"
                         }
                         AppButton {
-                            iconText: "＋"
+                            iconName: "plus"
                             text: "Agregar mesa"
                             enabled: newTableName.text.trim().length > 0
                             onClicked: {
@@ -785,9 +787,9 @@ C.Page {
                             Text { text: model.seats + " lugares"
                                    font.pixelSize: 12; color: T.textSec }
                             IconButton {
-                                width: 24; height: 24; glyph: "🗑"
+                                width: 24; height: 24; iconName: "trash-2"
                                 tip: "Eliminar mesa"
-                                glyphColor: T.danger
+                                iconColor: T.danger
                                 onClicked: Comandas.remove_table(model.id)
                             }
                         }
@@ -795,42 +797,59 @@ C.Page {
                 }
             }
 
-            // ============ RESPALDOS ============
+            // ============ RESPALDOS (resumen; gestión completa en «Copias de seguridad») ============
             Card {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 title: "Respaldos"
+                subtitle: "La gestión completa está en Sistema › Copias de seguridad"
                 ColumnLayout {
                     anchors.fill: parent
-                    spacing: 8
-                    RowLayout {
+                    spacing: 16
+                    GridLayout {
                         Layout.fillWidth: true
+                        columns: width < 640 ? 1 : 3
+                        columnSpacing: Theme.cardGap
+                        rowSpacing: Theme.cardGap
+                        StatCard {
+                            Layout.fillWidth: true
+                            title: "Último respaldo"; iconName: "history"
+                            kind: SettingsCtl.backupInfo.last ? "success" : "warning"
+                            value: SettingsCtl.backupInfo.last || "Nunca"
+                            detail: "Copia más reciente"
+                        }
+                        StatCard {
+                            Layout.fillWidth: true
+                            title: "Respaldos guardados"; iconName: "archive"
+                            value: (SettingsCtl.backupInfo.count || 0) + " / " + (SettingsCtl.backupInfo.keep || 10)
+                            detail: "Se conservan los más recientes"
+                        }
+                        StatCard {
+                            Layout.fillWidth: true
+                            title: "Carpeta"; iconName: "folder"
+                            value: (SettingsCtl.backupInfo.total_mb || 0).toFixed(1) + " MB"
+                            detail: SettingsCtl.backupInfo.folder || ""
+                        }
+                    }
+                    RowLayout {
+                        spacing: 8
                         AppButton {
-                            iconText: "💾"
+                            variant: "secondary"
+                            iconName: "save"
                             text: "Crear respaldo ahora"
                             enabled: Security.unlocked
                             onClicked: {
                                 var r = SettingsCtl.backup_now()
-                                Bridge.notify("Respaldos", r.message || "",
-                                              r.ok ? "success" : "error")
+                                Bridge.notify("Respaldos", r.message || "", r.ok ? "success" : "error")
                             }
                         }
-                    }
-                    DataTable {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        model: SettingsCtl.backups
-                        columns: [
-                            { title: "Archivo", role: "name", w: 3 },
-                            { title: "Tamaño (KB)", role: "size_kb", w: 1.2, fmt: "int", align: "right" },
-                            { title: "", role: "path", w: 1.2, type: "actions", act: "edit" }
-                        ]
-                        onActionClicked: function (index, act) {
-                            if (act === "edit")
-                                restoreDialog.openFor(SettingsCtl.backups.rows[index].name,
-                                                      SettingsCtl.backups.rows[index].path)
+                        AppButton {
+                            iconName: "arrow-right"
+                            text: "Abrir Copias de seguridad"
+                            onClicked: window.navigate("respaldos")
                         }
                     }
+                    Item { Layout.fillHeight: true }
                 }
             }
 

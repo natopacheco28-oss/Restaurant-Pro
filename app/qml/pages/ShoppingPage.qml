@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /*
@@ -9,7 +10,7 @@ import "../components"
  */
 C.Page {
     id: page
-    padding: 16
+    padding: Theme.pageMargin
     background: null
 
     property int selectedList: 0
@@ -18,15 +19,15 @@ C.Page {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.cardGap
 
         SectionHeader {
             Layout.fillWidth: true
             title: "Compras"
             subtitle: "Sugerencias por stock mínimo, listas y conversión a entradas"
             AppButton {
-                variant: "ghost"
-                iconText: "🖨"
+                variant: "secondary"
+                iconName: "printer"
                 text: "Imprimir lista"
                 onClicked: {
                     var r = Inventory.print_shopping_list()
@@ -35,7 +36,7 @@ C.Page {
                 }
             }
             AppButton {
-                iconText: "✨"
+                iconName: "sparkles"
                 text: "Generar sugerida"
                 enabled: Security.unlocked
                 onClicked: {
@@ -64,6 +65,9 @@ C.Page {
 
                     DataTable {
                         id: listsTable
+                        emptyIcon: "clipboard-list"
+                        emptyTitle: "Sin listas de compra"
+                        emptyDetail: "Pulsa «Generar sugerida» para crear una según el stock mínimo."
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         model: Inventory.lists
@@ -82,16 +86,16 @@ C.Page {
                         Layout.fillWidth: true
                         spacing: 6
                         AppButton {
-                            variant: "ghost"
+                            variant: "secondary"
                             text: "Convertir a entradas"
                             enabled: page.selectedList > 0 && Security.unlocked
                             onClicked: convertDialog.open()
                         }
                         IconButton {
-                            glyph: "🗑"
+                            iconName: "trash-2"
                             tip: "Eliminar lista"
                             enabled: page.selectedList > 0 && Security.unlocked
-                            glyphColor: T.danger
+                            iconColor: T.danger
                             onClicked: deleteListDialog.openFor(page.selectedList)
                         }
                     }
@@ -112,6 +116,9 @@ C.Page {
                     spacing: 8
 
                     DataTable {
+                        emptyIcon: "shopping-cart"
+                        emptyTitle: "Sin renglones"
+                        emptyDetail: "Selecciona una lista o agrega insumos con el formulario de abajo."
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         model: Inventory.listItems
@@ -165,7 +172,7 @@ C.Page {
                             placeholderOverride: "Proveedor"
                         }
                         AppButton {
-                            iconText: "＋"
+                            iconName: "plus"
                             text: "Agregar"
                             enabled: page.selectedList > 0 && Security.unlocked
                             onClicked: {

@@ -95,14 +95,14 @@ class ProductsModel(TableModel):
     def __init__(self, parent=None):
         super().__init__(
             ["id", "name", "price", "category_id", "category_name",
-             "image", "available"], parent)
+             "image", "available", "recipe_count"], parent)
 
 
 class CartModel(TableModel):
     def __init__(self, parent=None):
         super().__init__(
             ["product_id", "name", "unit_price", "quantity", "note",
-             "line_total"], parent)
+             "line_total", "image"], parent)
 
 
 class SalesModel(TableModel):
@@ -183,7 +183,9 @@ class WaitersModel(TableModel):
     """Personal (meseros y cocina) para tablas/selectores."""
     def __init__(self, parent=None):
         super().__init__(["id", "name", "role", "roleLabel", "active",
-                          "has_pin", "label"], parent)
+                          "has_pin", "label", "estado", "pinLabel",
+                          "sales_month", "tickets_month", "comandas_month"],
+                         parent)
 
 
 class CustomersModel(TableModel):
@@ -205,7 +207,8 @@ class DevicesModel(TableModel):
 
 class BackupsModel(TableModel):
     def __init__(self, parent=None):
-        super().__init__(["path", "name", "size_kb", "modified"], parent)
+        super().__init__(["path", "name", "size_kb", "modified", "date", "kind"],
+                         parent)
 
 
 class SimplePairsModel(TableModel):

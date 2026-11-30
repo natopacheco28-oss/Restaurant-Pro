@@ -1,25 +1,33 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Modal de cobro: pago recibido, cliente (autocompletado con alta
    automática), mesero, nota e impresión. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 440
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     property string totalText: ""
     property real discountAmount: 0
     property real tipAmount: 0
+    property string paymentMethod: "efectivo"
+    readonly property bool isCash: paymentMethod === "efectivo"
+    readonly property real totalValue: _num(totalText)
+    readonly property real paidValue: paidInput.text.length > 0 ? _num(paidInput.text) : 0
+    readonly property string methodLabel: paymentMethod === "tarjeta" ? "Tarjeta"
+                                        : paymentMethod === "transferencia" ? "Transferencia" : "Efectivo"
     property int selectedCustomerId: 0
     property int selectedCustomerPoints: 0
 
-    function openDialog(total, discount, tip) {
+    function openDialog(total, discount, tip, method) {
         totalText = total
         discountAmount = discount
         tipAmount = tip
+        paymentMethod = method || "efectivo"
         paidInput.text = ""
         clientField.clear()
         selectedCustomerId = 0
@@ -29,7 +37,7 @@ C.Dialog {
         printCheck.checked = true
         Clients.refresh()
         open()
-        paidInput.forceActiveFocus()
+        if (isCash) paidInput.forceActiveFocus()
     }
 
     function _num(text) {
@@ -74,14 +82,37 @@ C.Dialog {
         width: parent.width
         spacing: 10
 
-        RowLayout {
+        Rectangle {
             Layout.fillWidth: true
-            Text { text: "Total a cobrar"; font.pixelSize: 13; color: T.textSec }
-            Text { text: dialog.totalText; font.pixelSize: 24; font.weight: Font.Bold; color: T.accent }
+            Layout.preferredHeight: 72
+            radius: Theme.cardRadius
+            color: T.selected
+            border.width: 1
+            border.color: Qt.rgba(0.145, 0.388, 0.921, 0.25)
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 12
+                Icon {
+                    name: dialog.paymentMethod === "tarjeta" ? "credit-card"
+                        : dialog.paymentMethod === "transferencia" ? "landmark" : "banknote"
+                    size: 22
+                    color: T.accent
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    Text { text: "Total a cobrar"; font.pixelSize: Theme.fontSmall; color: T.textSec }
+                    Text { text: "Pago con " + dialog.methodLabel.toLowerCase()
+                           font.pixelSize: Theme.fontBody; font.weight: Font.Medium; color: T.text }
+                }
+                Text { text: dialog.totalText; font.pixelSize: 26; font.weight: Font.Bold; color: T.accent }
+            }
         }
 
         RowLayout {
             Layout.fillWidth: true
+            visible: dialog.isCash
             spacing: 8
             Text { text: "Recibido"; font.pixelSize: 12; color: T.textSec }
             Field {
@@ -95,6 +126,7 @@ C.Dialog {
 
         Flow {
             Layout.fillWidth: true
+            visible: dialog.isCash
             spacing: 6
             Repeater {
                 model: {
@@ -107,10 +139,23 @@ C.Dialog {
                     return out
                 }
                 delegate: AppButton {
-                    variant: "ghost"
+                    variant: "secondary"
                     text: index === 0 ? "Exacto" : Bridge.money(modelData)
                     onClicked: paidInput.text = Number(modelData).toFixed(2)
                 }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.isCash && paidInput.text.length > 0
+            Text { text: dialog.paidValue + 1e-9 >= dialog.totalValue ? "Cambio" : "Faltan"
+                   font.pixelSize: Theme.fontBody; color: T.textSec }
+            Item { Layout.fillWidth: true }
+            Text {
+                text: Bridge.money(Math.abs(dialog.paidValue - dialog.totalValue))
+                font.pixelSize: Theme.fontLarge
+                font.weight: Font.Bold
+                color: dialog.paidValue + 1e-9 >= dialog.totalValue ? T.success : T.danger
             }
         }
 
@@ -139,7 +184,7 @@ C.Dialog {
             Text {
                 Layout.fillWidth: true
                 visible: dialog.selectedCustomerId > 0 && SettingsCtl.loyaltyEnabled
-                text: "👤 " + clientField.text + " · " +
+                text: clientField.text + " · " +
                       dialog.selectedCustomerPoints +
                       " pts · ganará ≈ " +
                       Math.floor(dialog._num(dialog.totalText) / 100) +
@@ -151,7 +196,7 @@ C.Dialog {
             Text {
                 Layout.fillWidth: true
                 visible: dialog.selectedCustomerId > 0 && !SettingsCtl.loyaltyEnabled
-                text: "👤 " + clientField.text + " · cliente registrado"
+                text: clientField.text + " · cliente registrado"
                 font.pixelSize: 12
                 color: T.success
                 wrapMode: Text.WordWrap
@@ -160,7 +205,7 @@ C.Dialog {
                 Layout.fillWidth: true
                 visible: dialog.selectedCustomerId === 0 &&
                          clientField.text.trim().length >= 2
-                text: "👤 " + clientField.text.trim() +
+                text: clientField.text.trim() +
                       " se registrará en automático al cobrar."
                 font.pixelSize: 12
                 color: T.textSec
@@ -190,7 +235,7 @@ C.Dialog {
             placeholderOverride: "Nota de la venta (opcional)"
         }
 
-        C.CheckBox {
+        CheckBox {
             id: printCheck
             text: "Imprimir ticket (directo a impresora)"
             font.pixelSize: 12
@@ -199,8 +244,16 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.reject() }
-            AppButton { text: "Cobrar ahora"; onClicked: dialog.accept() }
+            Item { Layout.fillWidth: true }
+            AppButton { variant: "secondary"; text: "Cancelar"; onClicked: dialog.reject() }
+            AppButton {
+                objectName: "chargeConfirm"
+                iconName: "check"
+                text: "Cobrar ahora"
+                enabled: !dialog.isCash || paidInput.text.length === 0
+                         || dialog.paidValue + 1e-9 >= dialog.totalValue
+                onClicked: dialog.accept()
+            }
         }
     }
 
@@ -208,7 +261,8 @@ C.Dialog {
         var r = Pos.checkout({
             discount: dialog.discountAmount,
             tip: dialog.tipAmount,
-            paid: paidInput.text.length > 0 ? Number(paidInput.text) : null,
+            payment_method: dialog.paymentMethod,
+            paid: dialog.isCash && paidInput.text.length > 0 ? Number(paidInput.text) : null,
             customer: clientField.text.trim(),
             customer_id: clientField.pickedId,
             waiter: waiterField.text.trim(),

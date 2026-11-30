@@ -298,6 +298,38 @@ ALTER TABLE comandas ADD COLUMN created_by_role TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS idx_comandas_created_by ON comandas(created_by_id);
 """
 
+# --- v10: proveedores y gastos operativos (módulos de Administración) ----
+# `ingredients.supplier` (texto libre) se conserva tal cual: el catálogo de
+# proveedores se siembra con los nombres ya capturados para no perder datos.
+SCHEMA_V10 = """
+CREATE TABLE IF NOT EXISTS suppliers (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    contact    TEXT    NOT NULL DEFAULT '',
+    phone      TEXT    NOT NULL DEFAULT '',
+    email      TEXT    NOT NULL DEFAULT '',
+    category   TEXT    NOT NULL DEFAULT '',
+    notes      TEXT    NOT NULL DEFAULT '',
+    active     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+INSERT OR IGNORE INTO suppliers (name)
+    SELECT DISTINCT trim(supplier) FROM ingredients
+    WHERE trim(COALESCE(supplier, '')) <> '';
+CREATE TABLE IF NOT EXISTS expenses (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    date        TEXT    NOT NULL DEFAULT (date('now', 'localtime')),
+    concept     TEXT    NOT NULL,
+    category    TEXT    NOT NULL DEFAULT 'Otros',
+    amount      REAL    NOT NULL CHECK (amount > 0),
+    method      TEXT    NOT NULL DEFAULT 'efectivo',
+    supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+    notes       TEXT    NOT NULL DEFAULT '',
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
@@ -308,6 +340,7 @@ MIGRATIONS: dict[int, list[str]] = {
     7: [SCHEMA_V7],
     8: [SCHEMA_V8],
     9: [SCHEMA_V9],
+    10: [SCHEMA_V10],
 }
 
 

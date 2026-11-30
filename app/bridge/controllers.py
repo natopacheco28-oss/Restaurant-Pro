@@ -92,46 +92,69 @@ class _Base(QObject):
     def money(self, value: float) -> str:
         from app.printing.ticket_builder import money
 
-        return money(float(value), self.ctx.settings.get(
-            "ticket.currency", "$"))
+        amount = float(value or 0)
+        currency = self.ctx.settings.get("ticket.currency", "$")
+        # En pantalla los negativos van con signo delante: −$1,234.50
+        if amount < 0 and round(amount, 2) != 0:
+            return "−" + money(-amount, currency)
+        return money(amount, currency)
 
 
 # ======================================================================
-# Tema (claro/oscuro) — paleta completa expuesta como Properties
+# Tema — CLEAN MINIMAL UI (paleta clara ÚNICA, sin modo oscuro)
 # ======================================================================
 
+# Paleta obligatoria de Restaurant Pro. Es la fuente única de colores de la
+# interfaz QML (contexto «T»). No hay tema oscuro ni selector de temas.
 LIGHT = {
-    "bg": "#F3F5F8", "surface": "#FFFFFF", "border": "#D5DBE3",
-    "text": "#1F2937", "textSec": "#6B7280", "accent": "#2563EB",
-    "accentHover": "#1D4ED8", "accentPressed": "#1E40AF",
-    "topbar": "#1F3A5F", "topbarText": "#FFFFFF", "success": "#16A34A",
-    "danger": "#DC2626", "warning": "#D97706", "disabledBg": "#E5E7EB",
-    "disabledText": "#9CA3AF", "rowAlt": "#F8FAFC", "fieldBg": "#FFFFFF",
-    "overlay": "rgba(15, 23, 42, 0.45)", "shadow": "rgba(15, 23, 42, 0.18)",
-}
-DARK = {
-    "bg": "#0F172A", "surface": "#1E293B", "border": "#334155",
-    "text": "#E2E8F0", "textSec": "#94A3B8", "accent": "#3B82F6",
-    "accentHover": "#2563EB", "accentPressed": "#1D4ED8",
-    "topbar": "#0B1220", "topbarText": "#E2E8F0", "success": "#22C55E",
-    "danger": "#EF4444", "warning": "#F59E0B", "disabledBg": "#1E293B",
-    "disabledText": "#64748B", "rowAlt": "#172033", "fieldBg": "#172033",
-    "overlay": "rgba(2, 6, 23, 0.65)", "shadow": "rgba(0, 0, 0, 0.5)",
+    # base
+    "white": "#FFFFFF", "bg": "#F7F8FA", "surface": "#FFFFFF",
+    "border": "#E2E8F0", "borderStrong": "#CBD5E1",
+    # texto
+    "text": "#1E293B", "textSec": "#64748B", "textMuted": "#94A3B8",
+    "navText": "#475569",
+    # marca
+    "accent": "#2563EB", "accentHover": "#1D4ED8", "accentPressed": "#1E40AF",
+    "secondary": "#3B82F6",
+    # estados de interacción
+    "hover": "#F1F5F9", "subtle": "#F8FAFC", "selected": "#EFF6FF",
+    "pressed": "#E2E8F0",
+    # semánticos
+    "success": "#16A34A", "warning": "#F59E0B", "danger": "#DC2626",
+    "successBg": "#F0FDF4", "warningBg": "#FFFBEB", "dangerBg": "#FEF2F2",
+    "infoBg": "#EFF6FF",
+    # texto legible sobre fondos claros (contraste AA)
+    "successText": "#15803D", "warningText": "#B45309",
+    "dangerText": "#B91C1C",
+    # deshabilitado / campos / superposición
+    "disabledBg": "#F1F5F9", "disabledText": "#94A3B8",
+    "rowAlt": "#F8FAFC", "fieldBg": "#FFFFFF",
+    "overlay": "#730F172A", "shadow": "#140F172A",
+    # compatibilidad: la barra superior ahora es blanca
+    "topbar": "#FFFFFF", "topbarText": "#1E293B",
 }
 
 
 class ThemeController(_Base):
-    """Tema oscuro elegante y tema claro — conmutables sin reiniciar."""
+    """Paleta clara única (CLEAN MINIMAL UI). No existe modo oscuro.
+
+    `isDark` y `set_theme` se conservan solo por compatibilidad con código
+    o ajustes antiguos: siempre es tema claro.
+    """
 
     themeChanged = Signal()
 
     def __init__(self, ctx, parent=None):
         super().__init__(ctx, parent)
-        self._dark = str(ctx.settings.get("ui.theme", "light")) == "dark"
+        # Ajustes antiguos con "dark" se normalizan a claro
+        try:
+            if str(ctx.settings.get("ui.theme", "light")) != "light":
+                ctx.settings.set("ui.theme", "light")
+        except Exception:
+            pass
 
     def _get(self, key: str) -> str:
-        palette = DARK if self._dark else LIGHT
-        return palette.get(key, "")
+        return LIGHT.get(key, "")
 
     @staticmethod
     def _prop(name: str, notify):
@@ -139,39 +162,52 @@ class ThemeController(_Base):
             return self._get(name)
         return Property(str, getter, notify=notify)
 
-    isDark = Property(bool, lambda self: self._dark, notify=themeChanged)
+    isDark = Property(bool, lambda self: False, notify=themeChanged)
+    white = _prop("white", themeChanged)
     bg = _prop("bg", themeChanged)
     surface = _prop("surface", themeChanged)
     border = _prop("border", themeChanged)
+    borderStrong = _prop("borderStrong", themeChanged)
     text = _prop("text", themeChanged)
     textSec = _prop("textSec", themeChanged)
+    textMuted = _prop("textMuted", themeChanged)
+    navText = _prop("navText", themeChanged)
     accent = _prop("accent", themeChanged)
     accentHover = _prop("accentHover", themeChanged)
     accentPressed = _prop("accentPressed", themeChanged)
-    topbar = _prop("topbar", themeChanged)
-    topbarText = _prop("topbarText", themeChanged)
+    secondary = _prop("secondary", themeChanged)
+    hover = _prop("hover", themeChanged)
+    subtle = _prop("subtle", themeChanged)
+    selected = _prop("selected", themeChanged)
+    pressed = _prop("pressed", themeChanged)
     success = _prop("success", themeChanged)
-    danger = _prop("danger", themeChanged)
     warning = _prop("warning", themeChanged)
+    danger = _prop("danger", themeChanged)
+    successBg = _prop("successBg", themeChanged)
+    warningBg = _prop("warningBg", themeChanged)
+    dangerBg = _prop("dangerBg", themeChanged)
+    infoBg = _prop("infoBg", themeChanged)
+    successText = _prop("successText", themeChanged)
+    warningText = _prop("warningText", themeChanged)
+    dangerText = _prop("dangerText", themeChanged)
     disabledBg = _prop("disabledBg", themeChanged)
     disabledText = _prop("disabledText", themeChanged)
     rowAlt = _prop("rowAlt", themeChanged)
     fieldBg = _prop("fieldBg", themeChanged)
     overlay = _prop("overlay", themeChanged)
+    shadow = _prop("shadow", themeChanged)
+    topbar = _prop("topbar", themeChanged)
+    topbarText = _prop("topbarText", themeChanged)
 
-    # --- slots ----------------------------------------------------------
+    # --- slots (compatibilidad) -----------------------------------------
     @Slot(str)
     def set_theme(self, theme: str) -> None:
-        dark = theme == "dark"
-        if dark == self._dark:
-            return
-        self._dark = dark
-        self.ctx.settings.set("ui.theme", theme)
-        self.themeChanged.emit()
+        """Sin efecto: la interfaz es exclusivamente clara."""
+        return None
 
     @Slot(result=str)
     def current_theme(self) -> str:
-        return "dark" if self._dark else "light"
+        return "light"
 
 
 # ======================================================================
@@ -194,6 +230,7 @@ class PosController(_Base):
         self._categories = CategoriesModel(self)
         self._products = ProductsModel(self)
         self._cart_model = CartModel(self)
+        self._cart_images: dict = {}   # product_id → foto (solo para mostrar)
         self._history_model = SalesModel(self)
         self._sale_items_model = SaleItemsModel(self)
         self._order_types = SimplePairsModel(self)
@@ -226,6 +263,10 @@ class PosController(_Base):
         return self._history_model
 
     @Property(QObject, constant=True)
+    def paymentMethods(self):
+        return self._payment_methods
+
+    @Property(QObject, constant=True)
     def saleItems(self):
         return self._sale_items_model
 
@@ -252,7 +293,13 @@ class PosController(_Base):
     def _get_totals(self) -> dict:
         subtotal = round(sum(float(i["unit_price"]) * float(i["quantity"])
                              for i in self._cart_data), 2)
-        return {"subtotal": subtotal, "count": len(self._cart_data)}
+        try:
+            tax_rate = float(self.ctx.settings.get("ticket.tax_rate", 0) or 0)
+        except (TypeError, ValueError):
+            tax_rate = 0.0
+        units = sum(float(i["quantity"]) for i in self._cart_data)
+        return {"subtotal": subtotal, "count": len(self._cart_data),
+                "units": units, "tax_rate": tax_rate}
 
     totals = Property(dict, _get_totals, notify=cartChanged)
 
@@ -317,7 +364,8 @@ class PosController(_Base):
     # --- carrito --------------------------------------------------------
     def _refresh_cart(self) -> None:
         rows = [dict(item, line_total=round(
-            float(item["unit_price"]) * float(item["quantity"]), 2))
+            float(item["unit_price"]) * float(item["quantity"]), 2),
+            image=self._cart_images.get(item.get("product_id"), ""))
             for item in self._cart_data]
         self._cart_model.set_rows(rows)
         self.cartChanged.emit()
@@ -332,6 +380,10 @@ class PosController(_Base):
                 item["quantity"] = round(item["quantity"] + 1, 3)
                 self._refresh_cart()
                 return
+        try:
+            self._cart_images[int(product_id)] = str(product["image"] or "")
+        except (KeyError, IndexError, TypeError):
+            pass
         self._cart_data.append({
             "product_id": int(product_id),
             "name": product["name"],
@@ -1158,16 +1210,92 @@ class SettingsController(_Base):
 
     @Slot()
     def refresh_backups(self) -> None:
+        from datetime import datetime as _dt
+
         rows = []
         try:
             for path in self.ctx.backup.list_backups():
+                st = path.stat()
+                stem = path.stem.lower()
+                kind = ("Antes de restaurar" if "pre_restore" in stem
+                        else "Automático" if ("auto" in stem or "cierre" in stem or "close" in stem)
+                        else "Manual")
                 rows.append({
                     "path": str(path), "name": path.name,
-                    "size_kb": round(path.stat().st_size / 1024, 1),
-                    "modified": path.stat().st_mtime})
+                    "size_kb": round(st.st_size / 1024, 1),
+                    "modified": st.st_mtime,
+                    "date": _dt.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
+                    "kind": kind})
         except Exception:
             pass
         self._backups.set_rows(rows)
+        self.backupsChanged.emit()
+
+    backupsChanged = Signal()
+
+    def _get_backup_info(self) -> dict:
+        rows = self._backups.rows
+        try:
+            folder = str(self.ctx.backup._backup_dir())
+        except Exception:
+            folder = ""
+        return {"folder": folder, "count": len(rows),
+                "keep": int(getattr(self.ctx.backup, "keep", 10) or 10),
+                "last": rows[0]["date"] if rows else "",
+                "total_mb": round(sum(float(r["size_kb"]) for r in rows) / 1024, 2)}
+
+    backupInfo = Property("QVariantMap", _get_backup_info, notify=backupsChanged)
+
+    @staticmethod
+    def _local_path(path: str) -> str:
+        path = str(path or "")
+        if path.startswith("file:"):
+            from PySide6.QtCore import QUrl
+
+            path = QUrl(path).toLocalFile()
+        return path
+
+    @Slot(str, result="QVariantMap")
+    def delete_backup(self, path: str) -> dict:
+        from pathlib import Path
+
+        def run():
+            target = Path(self._local_path(path)).resolve()
+            folder = Path(self.ctx.backup._backup_dir()).resolve()
+            if target.parent != folder or not target.name.startswith("backup_"):
+                raise ValueError("Solo se pueden eliminar respaldos de la carpeta de respaldos.")
+            target.unlink()
+            return {}
+        payload = self.guarded(run, "Respaldo eliminado")
+        self.refresh_backups()
+        return payload
+
+    @Slot(str, result="QVariantMap")
+    def set_backup_dir(self, folder: str) -> dict:
+        from pathlib import Path
+
+        def run():
+            local = self._local_path(folder)
+            if local:
+                Path(local).mkdir(parents=True, exist_ok=True)
+            self.ctx.settings.set("paths.backup_dir", local)
+            return {"folder": local}
+        payload = self.guarded(run, "Carpeta de respaldos actualizada")
+        self.refresh_backups()
+        self.settingsChanged.emit()
+        return payload
+
+    @Slot(result="QVariantMap")
+    def open_backup_dir(self) -> dict:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        def run():
+            folder = self.ctx.backup._backup_dir()
+            folder.mkdir(parents=True, exist_ok=True)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+            return {}
+        return self.guarded(run)
 
     @Slot(str, result="QVariant")
     def get(self, key: str) -> Any:
@@ -1205,7 +1333,8 @@ class SettingsController(_Base):
         from pathlib import Path
 
         payload = self.guarded(lambda: {"restored": self.ctx.backup.restore(
-            Path(path)).name}, "Respaldo restaurado (reinicie el programa)")
+            Path(self._local_path(path))).name}, "Respaldo restaurado (reinicie el programa)")
+        self.refresh_backups()
         return payload
 
 
@@ -1409,6 +1538,7 @@ class ComandaController(_Base):
                 self._tables.set_rows(self.ctx.comandas.list_tables())
             except Exception:
                 self._tables.set_rows([])
+            self._board = self._build_board()
             server = getattr(self.ctx, "comanda_server", None)
             if server is not None:
                 try:
@@ -1419,6 +1549,76 @@ class ComandaController(_Base):
             self._pending.set_rows([])
         self.dataChanged.emit()
         self.networkCfgChanged.emit()
+
+    # --- tablero de mesas (página Mesas): ocupación en vivo ---
+    def _build_board(self) -> list:
+        """Mesas con su estado según las comandas ABIERTAS (no entregadas).
+
+        estado: libre | ocupada (pendiente/en preparación) | lista (hay
+        comandas listas para entregar). Se cuentan también comandas cuya
+        mesa ya no existe en el catálogo, para no perderlas de vista.
+        """
+        service = self.ctx.comandas
+        try:
+            tables = service.list_tables()
+            open_rows: list[dict] = []
+            for status in ("pendiente", "en_preparacion", "lista"):
+                open_rows.extend(service.list_comandas(status=status, limit=500))
+        except Exception:
+            return []
+        by_name: dict[str, list[dict]] = {}
+        for row in open_rows:
+            key = str(row.get("table_name") or "").strip().lower()
+            by_name.setdefault(key, []).append(row)
+        board = []
+        for t in tables:
+            rows = by_name.pop(str(t["name"]).strip().lower(), [])
+            board.append(self._board_entry(t, rows))
+        for key, rows in by_name.items():
+            if key:
+                board.append(self._board_entry(
+                    {"id": 0, "name": rows[0].get("table_name") or key, "seats": 0}, rows))
+        return board
+
+    @staticmethod
+    def _board_entry(table: dict, rows: list) -> dict:
+        ready = sum(1 for r in rows if r.get("status") == "lista")
+        status = "libre" if not rows else ("lista" if ready else "ocupada")
+        waiters = sorted({str(r.get("waiter") or "") for r in rows if r.get("waiter")})
+        since = min((str(r.get("created_at") or "") for r in rows), default="")
+        items = 0
+        for r in rows:
+            for it in r.get("items") or []:
+                try:
+                    items += int(float(it.get("qty") or it.get("quantity") or 1))
+                except (TypeError, ValueError, AttributeError):
+                    items += 1
+        return {"id": int(table.get("id") or 0), "name": str(table.get("name") or ""),
+                "seats": int(table.get("seats") or 0), "status": status,
+                "comandas": len(rows), "ready": ready, "items": items,
+                "waiters": ", ".join(waiters), "since": since[11:16],
+                "folios": [int(r.get("folio") or 0) for r in rows]}
+
+    def _get_board(self) -> list:
+        return list(getattr(self, "_board", []) or [])
+
+    tableBoard = Property("QVariantList", _get_board, notify=dataChanged)
+
+    @Slot(int, str, int, result="QVariantMap")
+    def update_table(self, table_id: int, name: str, seats: int) -> dict:
+        def run():
+            clean = str(name or "").strip()
+            if not clean:
+                raise ValueError("El nombre de la mesa no puede quedar vacío.")
+            dup = self.ctx.db.one(
+                "SELECT id FROM dining_tables WHERE name = ? COLLATE NOCASE AND id <> ?",
+                (clean, int(table_id)))
+            if dup:
+                raise ValueError(f"Ya existe una mesa llamada «{clean}».")
+            return {"table": self.ctx.comandas.set_table(int(table_id), clean, int(seats))}
+        payload = self.guarded(run, "Mesa actualizada")
+        self.refresh()
+        return payload
 
     @Slot(str)
     def set_table_filter(self, name: str) -> None:
@@ -1556,6 +1756,7 @@ class WaitersController(_Base):
     def refresh(self) -> None:
         service = getattr(self.ctx, "waiters", None)
         rows = []
+        perf = self._performance()
         if service is not None:
             for w in service.list_waiters():
                 role = str(w.get("role") or "mesero")
@@ -1569,9 +1770,38 @@ class WaitersController(_Base):
                     "label": w["name"] + (" (sin acceso — inactivo)"
                                           if not int(w.get("active") or 0)
                                           else ""),
+                    "estado": "Activo" if int(w.get("active") or 0) else "Inactivo",
+                    "pinLabel": "Con PIN" if w.get("has_pin") else "Sin PIN",
+                    **perf.get(str(w["name"]).strip().lower(),
+                               {"sales_month": 0.0, "tickets_month": 0,
+                                "comandas_month": 0}),
                 })
         self._waiters.set_rows(rows)
         self.listChanged.emit()
+
+    def _performance(self) -> dict:
+        """Ventas cobradas y comandas del MES por nombre de usuario."""
+        db = getattr(self.ctx, "db", None)
+        if db is None:
+            return {}
+        start = date.today().replace(day=1).isoformat()
+        out: dict = {}
+        try:
+            for r in db.query(
+                    "SELECT lower(trim(waiter)) AS k, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t"
+                    " FROM sales WHERE COALESCE(waiter, '') <> '' AND date(datetime) >= date(?)"
+                    " GROUP BY k", (start,)):
+                out.setdefault(r["k"], {"sales_month": 0.0, "tickets_month": 0, "comandas_month": 0})
+                out[r["k"]].update(sales_month=round(float(r["t"] or 0), 2), tickets_month=int(r["n"] or 0))
+            for r in db.query(
+                    "SELECT lower(trim(waiter)) AS k, COUNT(*) AS n FROM comandas"
+                    " WHERE COALESCE(waiter, '') <> '' AND date(created_at) >= date(?)"
+                    " GROUP BY k", (start,)):
+                out.setdefault(r["k"], {"sales_month": 0.0, "tickets_month": 0, "comandas_month": 0})
+                out[r["k"]]["comandas_month"] = int(r["n"] or 0)
+        except Exception:
+            return {}
+        return out
 
     @Slot(str, str, str, result="QVariantMap")
     def add_waiter(self, name: str, pin: str = "", role: str = "mesero") -> dict:
@@ -2107,6 +2337,472 @@ class UiBridge(_Base):
         return "file:///" + str(resolved).replace("\\", "/").lstrip("/")
 
 
+# ======================================================================
+# Administración y análisis: proveedores, gastos, inicio y reportes
+# ======================================================================
+
+_WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+_MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+           "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+_DAYS_LONG = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado",
+              "domingo"]
+
+
+def long_date_es(day: date) -> str:
+    """«lunes, 30 de noviembre de 2026»."""
+    return f"{_DAYS_LONG[day.weekday()]}, {day.day} de {_MONTHS[day.month - 1]} de {day.year}"
+
+
+class BusinessController(_Base):
+    """Proveedores, gastos y los resúmenes de Inicio y Reportes (QML «Business»).
+
+    Inicio y Reportes NO modifican el periodo de Estadísticas: calculan sus
+    propios resúmenes con `StatsService.summary` sobre rangos fijos.
+    """
+
+    suppliersChanged = Signal()
+    expensesChanged = Signal()
+    dashboardChanged = Signal()
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(ctx, parent)
+        self._suppliers = TableModel(
+            ["id", "name", "contact", "phone", "email", "category", "notes",
+             "active", "estado", "ingredients", "spent"], self)
+        self._expenses = TableModel(
+            ["id", "date", "concept", "category", "amount", "method",
+             "methodLabel", "supplier", "supplier_id", "notes"], self)
+        self._recent = TableModel(
+            ["id", "folio", "time", "order_type", "typeLabel", "payment_method",
+             "methodLabel", "total", "customer"], self)
+        self._supplier_search = ""
+        self._exp_filter = {"date_from": "", "date_to": "", "category": "",
+                            "search": ""}
+        self._exp_summary: dict = {"total": 0.0, "count": 0, "by_category": []}
+        self._dash: dict = {}
+        bus = getattr(ctx, "bus", None)
+        for name, slot in (("suppliersChanged", self.refresh_suppliers),
+                           ("ingredientsChanged", self.refresh_suppliers),
+                           ("expensesChanged", self.refresh_expenses),
+                           ("expensesChanged", self.refresh_dashboard),
+                           ("salesChanged", self.refresh_dashboard),
+                           ("comandasChanged", self.refresh_dashboard),
+                           ("ingredientsChanged", self.refresh_dashboard),
+                           ("movementsChanged", self.refresh_dashboard)):
+            try:
+                getattr(bus, name).connect(slot)
+            except Exception:
+                pass
+        self.refresh_suppliers()
+        self.refresh_expenses()
+        self.refresh_dashboard()
+
+    @property
+    def _svc(self):
+        service = getattr(self.ctx, "business", None)
+        if service is None:
+            from app.core.services.business_service import BusinessService
+
+            service = BusinessService(self.ctx.db, getattr(self.ctx, "bus", None))
+            self.ctx.business = service
+        return service
+
+    # ------------------------------------------------------------------
+    # Proveedores
+    # ------------------------------------------------------------------
+
+    @Property(QObject, constant=True)
+    def suppliers(self):
+        return self._suppliers
+
+    @Slot()
+    def refresh_suppliers(self) -> None:
+        try:
+            rows = self._svc.list_suppliers(self._supplier_search)
+        except Exception:
+            rows = []
+        out = []
+        for r in rows:
+            active = int(r.get("active") or 0)
+            out.append({
+                "id": int(r["id"]), "name": r["name"], "contact": r.get("contact") or "",
+                "phone": r.get("phone") or "", "email": r.get("email") or "",
+                "category": r.get("category") or "", "notes": r.get("notes") or "",
+                "active": active, "estado": "Activo" if active else "Inactivo",
+                "ingredients": int(r.get("ingredients") or 0),
+                "spent": float(r.get("spent") or 0),
+            })
+        self._suppliers.set_rows(out)
+        self.suppliersChanged.emit()
+
+    @Slot(str)
+    def set_supplier_search(self, text: str) -> None:
+        self._supplier_search = str(text or "")
+        self.refresh_suppliers()
+
+    @Slot(int, result="QVariantMap")
+    def get_supplier(self, supplier_id: int) -> dict:
+        row = self._svc.get_supplier(supplier_id)
+        return _ok(supplier=dict(row)) if row else _fail("El proveedor ya no existe.")
+
+    @Slot("QVariantMap", result="QVariantMap")
+    def save_supplier(self, data: dict) -> dict:
+        data = dict(data or {})
+        sid = int(data.get("id") or 0)
+        fields = dict(name=data.get("name", ""), contact=data.get("contact", ""),
+                      phone=data.get("phone", ""), email=data.get("email", ""),
+                      category=data.get("category", ""), notes=data.get("notes", ""))
+        try:
+            if sid:
+                row = self._svc.update_supplier(sid, active=bool(data.get("active", True)),
+                                                **fields)
+                message = f"Proveedor «{row.get('name', '')}» actualizado."
+            else:
+                row = self._svc.add_supplier(**fields)
+                message = f"Proveedor «{row.get('name', '')}» registrado."
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh_suppliers()
+        return _ok(supplier=row, message=message)
+
+    @Slot(int, result="QVariantMap")
+    def delete_supplier(self, supplier_id: int) -> dict:
+        return self.guarded(lambda: self._svc.delete_supplier(supplier_id),
+                            "Proveedor eliminado.")
+
+    @Slot(result="QVariantList")
+    def supplier_options(self) -> list:
+        try:
+            rows = self._svc.list_suppliers(include_inactive=False)
+        except Exception:
+            rows = []
+        return [{"label": "Sin proveedor", "value": 0}] + [
+            {"label": r["name"], "value": int(r["id"])} for r in rows]
+
+    # ------------------------------------------------------------------
+    # Gastos
+    # ------------------------------------------------------------------
+
+    @Property(QObject, constant=True)
+    def expenses(self):
+        return self._expenses
+
+    @Property("QVariantList", constant=True)
+    def expenseCategories(self):
+        from app.core.services.business_service import EXPENSE_CATEGORIES
+
+        return list(EXPENSE_CATEGORIES)
+
+    @Property("QVariantList", constant=True)
+    def expenseMethods(self):
+        from app.core.services.business_service import EXPENSE_METHODS
+
+        return [{"label": v, "value": k} for k, v in EXPENSE_METHODS.items()]
+
+    def _get_exp_total(self) -> float:
+        return float(self._exp_summary.get("total") or 0)
+
+    def _get_exp_count(self) -> int:
+        return int(self._exp_summary.get("count") or 0)
+
+    def _get_exp_by_cat(self) -> list:
+        return [{"label": r["category"], "value": r["total"], "count": r["count"]}
+                for r in self._exp_summary.get("by_category") or []]
+
+    def _get_exp_filter(self) -> dict:
+        return dict(self._exp_filter)
+
+    expenseTotal = Property(float, _get_exp_total, notify=expensesChanged)
+    expenseCount = Property(int, _get_exp_count, notify=expensesChanged)
+    expensesByCategory = Property("QVariantList", _get_exp_by_cat, notify=expensesChanged)
+    expenseFilter = Property("QVariantMap", _get_exp_filter, notify=expensesChanged)
+
+    @Slot()
+    def refresh_expenses(self) -> None:
+        from app.core.services.business_service import EXPENSE_METHODS
+
+        f = self._exp_filter
+        try:
+            rows = self._svc.list_expenses(f["date_from"], f["date_to"],
+                                           f["category"], f["search"])
+            self._exp_summary = self._svc.expense_summary(f["date_from"], f["date_to"])
+        except Exception:
+            rows, self._exp_summary = [], {"total": 0.0, "count": 0, "by_category": []}
+        self._expenses.set_rows([{
+            "id": int(r["id"]), "date": r["date"], "concept": r["concept"],
+            "category": r["category"], "amount": float(r["amount"]),
+            "method": r["method"], "methodLabel": EXPENSE_METHODS.get(r["method"], r["method"]),
+            "supplier": r.get("supplier") or "", "supplier_id": int(r.get("supplier_id") or 0),
+            "notes": r.get("notes") or "",
+        } for r in rows])
+        self.expensesChanged.emit()
+
+    @Slot(str, str, str, str)
+    def filter_expenses(self, date_from: str, date_to: str, category: str,
+                        search: str) -> None:
+        self._exp_filter = {"date_from": str(date_from or ""), "date_to": str(date_to or ""),
+                            "category": str(category or ""), "search": str(search or "")}
+        self.refresh_expenses()
+
+    @Slot(str)
+    def expense_period(self, preset: str) -> None:
+        """Atajos de periodo: hoy | semana | mes | anio | todo."""
+        today = date.today()
+        start = ""
+        if preset == "hoy":
+            start = today.isoformat()
+        elif preset == "semana":
+            start = (today - timedelta(days=today.weekday())).isoformat()
+        elif preset == "mes":
+            start = today.replace(day=1).isoformat()
+        elif preset == "anio":
+            start = today.replace(month=1, day=1).isoformat()
+        end = today.isoformat() if start else ""
+        self._exp_filter.update(date_from=start, date_to=end)
+        self.refresh_expenses()
+
+    @Slot(int, result="QVariantMap")
+    def get_expense(self, expense_id: int) -> dict:
+        row = self._svc.get_expense(expense_id)
+        return _ok(expense=dict(row)) if row else _fail("El gasto ya no existe.")
+
+    @Slot("QVariantMap", result="QVariantMap")
+    def save_expense(self, data: dict) -> dict:
+        data = dict(data or {})
+        eid = int(data.get("id") or 0)
+        fields = dict(concept=data.get("concept", ""), amount=data.get("amount", 0),
+                      category=data.get("category", "Otros"),
+                      method=data.get("method", "efectivo"), day=data.get("date", ""),
+                      supplier_id=int(data.get("supplier_id") or 0),
+                      notes=data.get("notes", ""))
+        try:
+            if eid:
+                row = self._svc.update_expense(eid, **fields)
+                message = "Gasto actualizado."
+            else:
+                row = self._svc.add_expense(**fields)
+                message = "Gasto registrado."
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh_expenses()
+        return _ok(expense=row, message=message)
+
+    @Slot(int, result="QVariantMap")
+    def delete_expense(self, expense_id: int) -> dict:
+        return self.guarded(lambda: self._svc.delete_expense(expense_id),
+                            "Gasto eliminado.")
+
+    @Slot(str, result="QVariantMap")
+    def export_expenses(self, path: str) -> dict:
+        path = SettingsController._local_path(path)
+        try:
+            headers = ["fecha", "concepto", "categoria", "monto", "metodo",
+                       "proveedor", "notas"]
+            data = [[r["date"], r["concept"], r["category"], r["amount"],
+                     r["methodLabel"], r["supplier"], r["notes"]]
+                    for r in self._expenses.rows]
+            self._write_table(path, "Gastos", headers, data)
+            return _ok(saved=path, message="Archivo exportado")
+        except Exception as exc:
+            return _fail(exc)
+
+    @staticmethod
+    def _write_table(path: str, sheet: str, headers: list, data: list) -> None:
+        path = str(path or "")
+        if path.startswith("file:"):
+            from PySide6.QtCore import QUrl
+
+            path = QUrl(path).toLocalFile()
+        if path.lower().endswith(".csv"):
+            from app.core.export import rows_to_csv
+
+            rows_to_csv(path, headers, data)
+        else:
+            from app.core.export import rows_to_excel
+
+            rows_to_excel(path, sheet, headers, data)
+
+    # ------------------------------------------------------------------
+    # Inicio (dashboard)
+    # ------------------------------------------------------------------
+
+    @Property(QObject, constant=True)
+    def recentSales(self):
+        return self._recent
+
+    def _get_dash(self) -> dict:
+        return dict(self._dash)
+
+    dashboard = Property("QVariantMap", _get_dash, notify=dashboardChanged)
+
+    def _summary(self, start: date, end: date) -> dict:
+        try:
+            return self.ctx.stats.summary(start.isoformat(), end.isoformat())
+        except Exception:
+            return {}
+
+    @Slot()
+    def refresh_dashboard(self) -> None:
+        today = date.today()
+        yesterday = today - timedelta(days=1)
+        week_start = today - timedelta(days=6)
+        month_start = today.replace(day=1)
+        s_today = self._summary(today, today)
+        s_yday = self._summary(yesterday, yesterday)
+        s_week = self._summary(week_start, today)
+        s_month = self._summary(month_start, today)
+        kpi = (s_today.get("kpi") or {})
+        k_y = (s_yday.get("kpi") or {})
+        totals = {r.get("bucket"): float(r.get("total") or 0)
+                  for r in s_week.get("by_day") or []}
+        week = []
+        for i in range(7):
+            d = week_start + timedelta(days=i)
+            week.append({"label": _WEEKDAYS[d.weekday()], "value": totals.get(d.isoformat(), 0.0),
+                         "date": d.isoformat()})
+        t_today = float(kpi.get("total_sales") or 0)
+        t_yday = float(k_y.get("total_sales") or 0)
+        delta = ((t_today - t_yday) / t_yday * 100.0) if t_yday > 0 else (100.0 if t_today else 0.0)
+        try:
+            month_exp = self._svc.expense_summary(month_start.isoformat(), today.isoformat())
+        except Exception:
+            month_exp = {"total": 0.0}
+        m_sales = float((s_month.get("kpi") or {}).get("total_sales") or 0)
+        self._dash = {
+            "dateLabel": long_date_es(today),
+            "todaySales": t_today,
+            "todayTickets": int(kpi.get("ticket_count") or 0),
+            "todayAvg": float(kpi.get("avg_ticket") or 0),
+            "todayItems": int(kpi.get("items_sold") or 0),
+            "yesterdaySales": t_yday,
+            "deltaPct": round(delta, 1),
+            "week": week,
+            "weekTotal": round(sum(w["value"] for w in week), 2),
+            "byMethod": [{"label": PAYMENT_METHODS.get(r.get("bucket"), r.get("bucket") or ""),
+                          "value": float(r.get("total") or 0)}
+                         for r in s_today.get("by_method") or []],
+            "topToday": [{"label": r.get("name") or "", "value": float(r.get("quantity") or 0),
+                          "revenue": float(r.get("revenue") or 0)}
+                         for r in (s_week.get("top_products") or [])[:5]],
+            "monthSales": m_sales,
+            "monthExpenses": float(month_exp.get("total") or 0),
+            "monthNet": round(m_sales - float(month_exp.get("total") or 0), 2),
+            "lowStock": self._low_stock(),
+        }
+        try:
+            recent = self.ctx.sales.recent_sales(8)
+        except Exception:
+            recent = []
+        self._recent.set_rows([{
+            "id": int(r["id"]), "folio": int(r["folio"]),
+            "time": str(r["datetime"])[11:16] if str(r["datetime"])[:10] == today.isoformat()
+            else str(r["datetime"])[5:16].replace("-", "/"),
+            "order_type": r["order_type"], "typeLabel": ORDER_TYPES.get(r["order_type"], r["order_type"]),
+            "payment_method": r["payment_method"],
+            "methodLabel": PAYMENT_METHODS.get(r["payment_method"], r["payment_method"]),
+            "total": float(r["total"] or 0), "customer": r.get("customer") or "",
+        } for r in recent])
+        self.dashboardChanged.emit()
+
+    def _low_stock(self) -> list:
+        try:
+            rows = self.ctx.inventory.low_stock_ingredients()
+        except Exception:
+            return []
+        return [{"id": int(r["id"]), "name": r["name"], "unit": r.get("unit") or "",
+                 "stock": float(r.get("stock") or 0), "min_stock": float(r.get("min_stock") or 0)}
+                for r in rows]
+
+    # ------------------------------------------------------------------
+    # Reportes
+    # ------------------------------------------------------------------
+
+    @Slot(str, str, result="QVariantMap")
+    def report(self, date_from: str, date_to: str) -> dict:
+        """Estado de resultados simplificado del periodo (ventas − gastos)."""
+        try:
+            start = date.fromisoformat(str(date_from))
+            end = date.fromisoformat(str(date_to))
+        except ValueError:
+            return _fail("Las fechas deben tener el formato AAAA-MM-DD.")
+        if end < start:
+            return _fail("La fecha final es anterior a la inicial.")
+        summ = self._summary(start, end)
+        kpi = summ.get("kpi") or {}
+        try:
+            exp = self._svc.expense_summary(start.isoformat(), end.isoformat())
+        except Exception:
+            exp = {"total": 0.0, "count": 0, "by_category": []}
+        try:
+            wh = self.ctx.stats.warehouse_summary(start.isoformat(), end.isoformat())
+        except Exception:
+            wh = {}
+        sales_total = float(kpi.get("total_sales") or 0)
+        merma = float(wh.get("merma_value") or 0)
+        return _ok(
+            date_from=start.isoformat(), date_to=end.isoformat(),
+            sales=sales_total, tickets=int(kpi.get("ticket_count") or 0),
+            avg=float(kpi.get("avg_ticket") or 0), items=int(kpi.get("items_sold") or 0),
+            tips=float(kpi.get("tips") or 0), taxes=float(kpi.get("taxes") or 0),
+            discounts=float(kpi.get("discounts") or 0),
+            expenses=float(exp.get("total") or 0), expenseCount=int(exp.get("count") or 0),
+            merma=merma, net=round(sales_total - float(exp.get("total") or 0) - merma, 2),
+            byMethod=[{"label": PAYMENT_METHODS.get(r.get("bucket"), r.get("bucket") or ""),
+                       "value": float(r.get("total") or 0), "count": int(r.get("count") or 0)}
+                      for r in summ.get("by_method") or []],
+            byOrderType=[{"label": ORDER_TYPES.get(r.get("bucket"), r.get("bucket") or ""),
+                          "value": float(r.get("total") or 0), "count": int(r.get("count") or 0)}
+                         for r in summ.get("by_order_type") or []],
+            expensesByCategory=[{"label": r["category"], "value": r["total"], "count": r["count"]}
+                                for r in exp.get("by_category") or []],
+            topProducts=[{"label": r.get("name") or "", "value": float(r.get("quantity") or 0),
+                          "revenue": float(r.get("revenue") or 0)}
+                         for r in summ.get("top_products") or []],
+        )
+
+    @Slot(str, str, str, str, result="QVariantMap")
+    def export_report(self, kind: str, path: str, date_from: str, date_to: str) -> dict:
+        """kind: ventas | gastos | productos | resumen → CSV o Excel."""
+        path = SettingsController._local_path(path)
+        try:
+            if kind == "gastos":
+                rows = self._svc.list_expenses(date_from, date_to, limit=100000)
+                headers = ["fecha", "concepto", "categoria", "monto", "metodo", "proveedor", "notas"]
+                data = [[r["date"], r["concept"], r["category"], r["amount"], r["method"],
+                         r.get("supplier") or "", r.get("notes") or ""] for r in rows]
+                sheet = "Gastos"
+            elif kind == "productos":
+                rep = self.report(date_from, date_to)
+                if not rep.get("ok"):
+                    return rep
+                headers = ["producto", "cantidad", "importe"]
+                data = [[r["label"], r["value"], r["revenue"]] for r in rep["topProducts"]]
+                sheet = "Productos"
+            elif kind == "resumen":
+                rep = self.report(date_from, date_to)
+                if not rep.get("ok"):
+                    return rep
+                headers = ["concepto", "importe"]
+                data = [["Ventas", rep["sales"]], ["Tickets", rep["tickets"]],
+                        ["Ticket promedio", rep["avg"]], ["Descuentos", rep["discounts"]],
+                        ["Impuestos", rep["taxes"]], ["Propinas", rep["tips"]],
+                        ["Gastos", rep["expenses"]], ["Merma", rep["merma"]],
+                        ["Resultado", rep["net"]]]
+                sheet = "Resumen"
+            else:
+                rows = self.ctx.stats.sales_rows(date_from, date_to)
+                headers = ["folio", "fecha", "tipo", "metodo", "mesero", "cliente", "subtotal",
+                           "descuento", "impuesto", "propina", "total"]
+                data = [[r["folio"], str(r["datetime"])[:19], r["order_type"], r["payment_method"],
+                         r.get("waiter") or "", r.get("customer") or "", r["subtotal"],
+                         r["discount"], r["tax"], r["tip"], r["total"]] for r in rows]
+                sheet = "Ventas"
+            self._write_table(path, sheet, headers, data)
+            return _ok(saved=path, rows=len(data), message=f"Reporte exportado ({len(data)} filas)")
+        except Exception as exc:
+            return _fail(exc)
+
+
 class Bridge(_Base):
     """Contenedor con referencias vivas (evita GC) y registro en el motor."""
 
@@ -2127,6 +2823,7 @@ class Bridge(_Base):
         self.licensing = LicensingController(ctx, self)
         self.clients = CustomersController(ctx, self)
         self.waiters = WaitersController(ctx, self)
+        self.business = BusinessController(ctx, self)
         # El branding (nombre/logo en la barra principal) se refresca con
         # cualquier cambio de ajustes hecho desde QML.
         self.settings.settingsChanged.connect(self.bridge._refresh_branding)
@@ -2134,6 +2831,7 @@ class Bridge(_Base):
             self.bridge, self.theme, self.pos, self.catalog, self.inventory,
             self.stats, self.settings, self.security, self.alerts,
             self.comandas, self.licensing, self.clients, self.waiters,
+            self.business,
         ]
         self._connect_bus()
         self._register(engine)
@@ -2149,10 +2847,20 @@ class Bridge(_Base):
         bus.shoppingListChanged.connect(self.inventory.refresh_lists)
         bus.salesChanged.connect(self.pos.refresh_history)
         bus.salesChanged.connect(self.inventory.refresh)
+        bus.salesChanged.connect(self.waiters.refresh)
         bus.cashSessionChanged.connect(self.pos.refresh_cash)
         bus.settingsChanged.connect(self.pos.refresh_cash)
 
     def _register(self, engine) -> None:
+        # Miniaturas de productos (recorte cover + esquinas + caché)
+        try:
+            from app.bridge.thumbnails import ThumbnailProvider
+
+            if engine.imageProvider("thumbs") is None:
+                self._thumbs = ThumbnailProvider()
+                engine.addImageProvider("thumbs", self._thumbs)
+        except Exception:  # noqa: BLE001 — sin proveedor se usa file://
+            pass
         context = engine.rootContext()
         context.setContextProperty("Bridge", self.bridge)
         context.setContextProperty("T", self.theme)
@@ -2167,6 +2875,7 @@ class Bridge(_Base):
         context.setContextProperty("License", self.licensing)
         context.setContextProperty("Clients", self.clients)
         context.setContextProperty("Waiters", self.waiters)
+        context.setContextProperty("Business", self.business)
 
 
 def install(ctx, engine) -> Bridge:

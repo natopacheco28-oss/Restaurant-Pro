@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Desbloqueo (o configuración inicial) de la clave maestra. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 380
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     property bool configuring: false
@@ -81,7 +82,7 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.close() }
+            AppButton { variant: "secondary"; text: "Cancelar"; onClicked: dialog.close() }
             AppButton {
                 text: dialog.configuring ? "Crear clave" : "Desbloquear"
                 onClicked: dialog.tryUnlock()

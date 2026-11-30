@@ -197,6 +197,22 @@ def main() -> int:
     except Exception:
         pass
 
+    # Respaldo automático al cerrar (Copias de seguridad → «al cerrar»).
+    # Nunca impide el cierre: cualquier fallo solo queda en el log.
+    def _backup_on_close() -> None:
+        if SMOKE_OUT:
+            return
+        try:
+            from app.context import ctx as _ctx
+
+            if bool(_ctx.settings.get("backup.auto_on_close", True)):
+                dest = _ctx.backup.backup_now("auto")
+                log.info("Respaldo automático al cerrar: %s", dest)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Respaldo automático al cerrar falló: %s", exc)
+
+    app.aboutToQuit.connect(_backup_on_close)
+
     if SMOKE_OUT:
         out = Path(SMOKE_OUT)
 

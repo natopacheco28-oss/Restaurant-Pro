@@ -1,14 +1,15 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Menú oculto de mantenimiento (Ctrl+P): requiere la clave maestra.
    Permite cambiar la clave maestra y restablecer TODO el software (dejarlo
    desde cero: sin menú, clientes, datos del local ni personal de la APK). */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 480
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     ColumnLayout {
@@ -33,8 +34,8 @@ C.Dialog {
         // ---------- cambiar clave maestra ----------
         AppButton {
             Layout.fillWidth: true
-            variant: "ghost"
-            iconText: "🔑"
+            variant: "secondary"
+            iconName: "key-round"
             text: "Cambiar clave maestra…"
             onClicked: {
                 changePwDialog.open()
@@ -69,7 +70,7 @@ C.Dialog {
         AppButton {
             Layout.fillWidth: true
             variant: "danger"
-            iconText: "♻"
+            iconName: "recycle"
             text: "Restablecer TODO (dejar desde cero)"
             onClicked: resetAllDialog.open()
         }
@@ -104,7 +105,7 @@ C.Dialog {
         }
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cerrar"; onClicked: dialog.close() }
+            AppButton { variant: "secondary"; text: "Cerrar"; onClicked: dialog.close() }
             AppButton {
                 variant: "danger"
                 text: "Reiniciar datos operativos"
@@ -122,9 +123,9 @@ C.Dialog {
     }
 
     // ---------- confirmación del restablecimiento TOTAL ----------
-    C.Dialog {
+    DialogWindow {
         id: resetAllDialog
-        width: 460
+        preferredWidth: 480
         standardButtons: C.Dialog.NoButton
 
         property string targetPath: ""
@@ -160,7 +161,7 @@ C.Dialog {
                 Layout.fillWidth: true
                 Item { Layout.fillWidth: true }
                 AppButton {
-                    variant: "ghost"
+                    variant: "secondary"
                     text: "Cancelar"
                     onClicked: {
                         resetAllInput.text = ""

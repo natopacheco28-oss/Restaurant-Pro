@@ -2,13 +2,14 @@ import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Alta/edición de producto con receta (insumos + cantidades) e imagen. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 560
-    height: 600
+    preferredWidth: 560
+    preferredHeight: 600
     standardButtons: C.Dialog.NoButton
 
     property int editingId: 0
@@ -67,25 +68,12 @@ C.Dialog {
             Layout.fillWidth: true
             spacing: 10
 
-            // miniatura del producto
-            Rectangle {
-                width: 84; height: 84
-                radius: 8
-                color: T.rowAlt
-                border.width: 1
-                border.color: T.border
-                Image {
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    source: dialog.imagePath.length > 0
-                            ? Bridge.file_url(dialog.imagePath) : ""
-                    fillMode: Image.PreserveAspectFit
-                }
-                Text {
-                    visible: dialog.imagePath.length === 0
-                    anchors.centerIn: parent
-                    text: "🍴"; font.pixelSize: 26; color: T.textSec
-                }
+            // miniatura del producto (cover, sin deformar; icono si no hay foto)
+            ProductThumbnail {
+                Layout.preferredWidth: 96; Layout.preferredHeight: 96
+                width: 96; height: 96
+                source: dialog.imagePath
+                placeholderIcon: "image-plus"
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
@@ -132,19 +120,19 @@ C.Dialog {
                 Layout.fillWidth: true
             }
             AppButton {
-                variant: "ghost"
+                variant: "secondary"
                 text: "Elegir…"
                 onClicked: imageFileDialog.open()
             }
             AppButton {
-                variant: "ghost"
+                variant: "secondary"
                 visible: dialog.imagePath.length > 0
                 text: "Quitar"
                 onClicked: dialog.imagePath = ""
             }
         }
 
-        C.CheckBox {
+        CheckBox {
             id: availCheck
             text: "Disponible para venta"
             font.pixelSize: 12
@@ -172,7 +160,7 @@ C.Dialog {
                 validator: DoubleValidator { bottom: 0.001; decimals: 3 }
             }
             AppButton {
-                iconText: "＋"
+                iconName: "plus"
                 text: "Agregar"
                 onClicked: {
                     var opt = ingredientCombo.model[ingredientCombo.currentIndex]
@@ -223,8 +211,8 @@ C.Dialog {
                     }
                     IconButton {
                         width: 22; height: 22
-                        glyph: "✕"
-                        glyphColor: T.danger
+                        iconName: "x"
+                        iconColor: T.danger
                         onClicked: {
                             var arr = []
                             for (var i = 0; i < dialog.recipe.length; i++) {
@@ -238,7 +226,7 @@ C.Dialog {
             EmptyState {
                 anchors.centerIn: parent
                 visible: recipeModel.count === 0
-                glyph: "🥘"
+                iconName: "cooking-pot"
                 title: "Sin receta"
                 detail: "Sin receta el producto NO descuenta inventario."
             }
@@ -246,7 +234,7 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.reject() }
+            AppButton { variant: "secondary"; text: "Cancelar"; onClicked: dialog.reject() }
             AppButton {
                 text: dialog.editingId ? "Guardar cambios" : "Crear producto"
                 onClicked: {

@@ -58,6 +58,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "paths": {
         "backup_dir": "",        # carpeta de respaldos configurable
     },
+    "backup": {
+        "auto_on_close": True,   # respaldo automático al cerrar el programa
+    },
     "pos": {
         "default_order_type": "mesa",
     },

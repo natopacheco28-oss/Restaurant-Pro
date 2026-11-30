@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Editar personal: nombre, rol (mesero/cocina) y PIN de acceso APK. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 380
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     property int waiterId: 0
@@ -57,7 +58,7 @@ C.Dialog {
             }
         }
 
-        C.CheckBox {
+        CheckBox {
             id: keepPin
             text: "Conservar el PIN actual"
             font.pixelSize: 12
@@ -87,7 +88,7 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.reject() }
+            AppButton { variant: "secondary"; text: "Cancelar"; onClicked: dialog.reject() }
             AppButton {
                 text: "Guardar cambios"
                 onClicked: {
