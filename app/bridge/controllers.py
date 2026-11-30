@@ -1475,16 +1475,19 @@ class ComandaController(_Base):
 
     def _network_cfg(self) -> dict:
         server = getattr(self.ctx, "comanda_server", None)
+        confirmed = str(getattr(server, "confirmed_ip", "") or "")
         try:
-            from app.core.network.comanda_server import lan_ip, lan_ips
+            from app.core.network.comanda_server import best_lan_ip
 
-            ip = lan_ip()
-            ips = lan_ips()
+            # UNA sola IP: la que ya usó una APK o la de la red principal
+            # (antes se listaban todos los adaptadores, incluso virtuales).
+            ip = best_lan_ip(confirmed)
         except Exception:
-            ip, ips = "127.0.0.1", ["127.0.0.1"]
+            ip = "127.0.0.1"
         return {
             "ip": ip,
-            "ips": ips,
+            "ips": [ip],
+            "ip_confirmed": bool(confirmed) and ip == confirmed,
             "port": int(server.port) if server else 5510,
             "running": bool(server.is_running()) if server else False,
             "token": str(self.ctx.settings.get("comandas.token", "") or ""),

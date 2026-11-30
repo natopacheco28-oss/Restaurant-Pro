@@ -95,6 +95,9 @@ class ComandaServer:
         self._running = threading.Event()
         self._lock = threading.Lock()
         self.received_count = 0
+        # IP de ESTA PC a la que realmente se conectó una APK (la única
+        # que se sabe con certeza que funciona desde los teléfonos).
+        self.confirmed_ip = ""
         # Dispositivos APK conectados: ip → {role, name, last_seen}
         self._devices: dict[str, dict] = {}
         # Hook opcional: la PC notifica en vivo cada comanda nueva
@@ -195,6 +198,12 @@ class ComandaServer:
 
     def _serve_client(self, client: socket.socket, addr) -> None:
         try:
+            try:
+                local_ip = str(client.getsockname()[0])
+                if is_lan_candidate(local_ip) and local_ip != str(addr[0]):
+                    self.confirmed_ip = local_ip
+            except OSError:
+                pass
             client.settimeout(10)
             buffer = b""
             while True:
@@ -826,6 +835,50 @@ class ComandaServer:
                     "message": f"Mesa «{row['name']}» actualizada."}
 
         return {"ok": False, "message": f"Acción desconocida: {action or '(vacía)'}"}
+
+
+def is_lan_candidate(ip: str) -> bool:
+    """IPv4 privada utilizable por los teléfonos de la red local.
+
+    Descarta loopback (127.x), APIPA (169.254.x: adaptador sin red, nunca
+    conecta), 0.0.0.0 y direcciones públicas.
+    """
+    import ipaddress
+
+    try:
+        addr = ipaddress.IPv4Address(str(ip))
+    except ValueError:
+        return False
+    return (addr.is_private and not addr.is_loopback
+            and not addr.is_link_local and not addr.is_unspecified)
+
+
+# Rangos que casi siempre son adaptadores VIRTUALES (no los ven los
+# teléfonos): VirtualBox host-only, Docker/WSL/Hyper-V por defecto.
+_VIRTUAL_PREFIXES = ("192.168.56.", "192.168.99.", "172.17.", "172.18.",
+                     "172.19.", "172.20.", "172.21.", "172.22.", "172.23.",
+                     "172.24.", "172.25.", "172.26.", "172.27.", "172.28.",
+                     "172.29.", "172.30.", "172.31.")
+
+
+def best_lan_ip(confirmed: str = "") -> str:
+    """LA IP que debe usar la APK (una sola).
+
+    1. La IP a la que ya se conectó una APK (comprobada).
+    2. La del adaptador con la ruta principal (WiFi/Ethernet en uso).
+    3. La primera IP privada que no parezca de un adaptador virtual.
+    """
+    if confirmed and is_lan_candidate(confirmed):
+        return confirmed
+    try:
+        primary = lan_ip()
+    except Exception:
+        primary = ""
+    if is_lan_candidate(primary):
+        return primary
+    candidates = [ip for ip in lan_ips() if is_lan_candidate(ip)]
+    real = [ip for ip in candidates if not ip.startswith(_VIRTUAL_PREFIXES)]
+    return (real or candidates or ["127.0.0.1"])[0]
 
 
 def lan_ips() -> list[str]:

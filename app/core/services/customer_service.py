@@ -176,10 +176,29 @@ class CustomerService:
         return self.get_customer(int(customer_id))
 
     def delete_customer(self, customer_id: int) -> dict:
-        """Elimina un cliente y su kardex de puntos (CONFIRMAR en la UI)."""
+        """Elimina un cliente y su kardex de puntos (CONFIRMAR en la UI).
+
+        Las ventas y comandas que lo referencian NO se borran (son registro
+        contable/operativo): solo se desliga el cliente (customer_id = NULL)
+        en la misma transacción. Antes, la referencia sin ON DELETE hacía
+        fallar el borrado con «FOREIGN KEY constraint failed».
+        """
         customer = self.get_customer(customer_id)  # valida existencia
-        self.db.execute(
-            "DELETE FROM customers WHERE id = ?", (int(customer_id),))
+        cid = int(customer_id)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE sales SET customer_id = NULL WHERE customer_id = ?",
+                (cid,))
+            conn.execute(
+                "UPDATE comandas SET customer_id = NULL WHERE customer_id = ?",
+                (cid,))
+            conn.execute(
+                "DELETE FROM customer_points WHERE customer_id = ?", (cid,))
+            conn.execute("DELETE FROM customers WHERE id = ?", (cid,))
+        try:
+            self.bus.comandasChanged.emit()
+        except AttributeError:
+            pass
         self.bus.customersChanged.emit()
         return dict(customer)
 

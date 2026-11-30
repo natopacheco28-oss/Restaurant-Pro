@@ -656,18 +656,21 @@ C.Page {
                                 Comandas.restart_server()
                             }
                         }
-                        Text { text: "IPs de este PC (Ethernet/WiFi):"
+                        Text { text: "IP de este PC para la APK:"
                                font.pixelSize: 13; color: T.text }
                         Text {
-                            text: {
-                                var ips = Comandas.networkCfg.ips
-                                return (ips && ips.length > 0)
-                                        ? ips.join("   ·   ")
-                                        : String(Comandas.networkCfg.ip)
-                            }
+                            text: String(Comandas.networkCfg.ip || "")
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             color: T.accent
+                        }
+                        Text {
+                            text: Comandas.networkCfg.ip_confirmed
+                                  ? "✓ verificada (una APK ya se conectó)"
+                                  : "(red principal de este PC)"
+                            font.pixelSize: 11
+                            color: Comandas.networkCfg.ip_confirmed
+                                   ? T.success : T.textSec
                         }
                     }
 
@@ -788,34 +791,6 @@ C.Page {
                                 onClicked: Comandas.remove_table(model.id)
                             }
                         }
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Protocolo para la APK (JSON una línea por petición, " +
-                              "puerto configurable). Al abrir, la APK elige su rol " +
-                              "— «mesero» envía comandas y gestiona mesas; «cocina» " +
-                              "las recibe y avanza. El MENÚ se administra solo desde " +
-                              "esta PC y la APK lo lee (acción menu):\n" +
-                              "{\"action\": \"register_device\", \"role\": " +
-                              "\"mesero|cocina\", \"device_name\": \"Moto 1\"}\n" +
-                              "{\"action\": \"ping\", \"role\": \"mesero\"}\n" +
-                              "{\"action\": \"menu\"}  /  {\"action\": " +
-                              "\"categories\"}\n" +
-                              "{\"action\": \"tables\"}  /  {\"action\": " +
-                              "\"add_table\", \"name\": \"Mesa 6\", \"seats\": 4}\n" +
-                              "{\"action\": \"new_comanda\", \"role\": " +
-                              "\"mesero\", \"waiter\": \"Juan\", \"table\": " +
-                              "\"Mesa 5\", \"items\": [{\"name\": \"Tacos\", " +
-                              "\"qty\": 2, \"note\": \"sin cebolla\"}]}\n" +
-                              "{\"action\": \"comandas\", \"role\": \"cocina\", " +
-                              "\"since_id\": 0, \"exclude_delivered\": true}\n" +
-                              "{\"action\": \"set_status\", \"id\": 3, " +
-                              "\"status\": \"en_preparacion|lista|entregada\"}"
-                        font.pixelSize: 11
-                        font.family: "Consolas"
-                        color: T.textSec
-                        wrapMode: Text.WordWrap
                     }
                 }
             }
