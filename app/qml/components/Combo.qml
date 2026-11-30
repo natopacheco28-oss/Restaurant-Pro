@@ -54,16 +54,37 @@ C.ComboBox {
                         var v = itemDel.model[control.textRole]
                         if (v !== undefined && v !== null) return String(v)
                     }
-                    if (modelData !== undefined && modelData !== null) {
+                    // IMPORTANTE: con `required property …` Qt NO inyecta
+                    // los context properties — referir `modelData` sin más
+                    // lanza ReferenceError y ABORTA este binding (lista
+                    // vacía). Se consulta con typeof (seguro).
+                    if (typeof modelData !== "undefined"
+                            && modelData !== null) {
                         if (typeof modelData === "object"
                                 && modelData.label !== undefined)
                             return String(modelData.label)
                         return String(modelData)
                     }
+                    // Arreglos de JS: el ítem llega envuelto como
+                    // {modelData: …} — con `required property var model`
+                    // el context property `modelData` NO existe, y sin
+                    // esto la lista se ve VACÍA (roles, filtros, etc.).
+                    var wrapped = itemDel.model
+                            ? itemDel.model.modelData : undefined
+                    if (wrapped !== undefined && wrapped !== null) {
+                        if (typeof wrapped === "object"
+                                && wrapped.label !== undefined)
+                            return String(wrapped.label)
+                        return String(wrapped)
+                    }
                     if (itemDel.model.label !== undefined)
                         return String(itemDel.model.label)
                     if (itemDel.model.name !== undefined)
                         return String(itemDel.model.name)
+                    // último recurso: el modelo ES el texto plano
+                    if (itemDel.model !== undefined && itemDel.model !== null
+                            && typeof itemDel.model !== "object")
+                        return String(itemDel.model)
                     return ""
                 }
                 width: ListView.width
