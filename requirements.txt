@@ -17,3 +17,7 @@ Pillow>=10.0
 
 # Exportación de estadísticas a Excel
 openpyxl>=3.1
+
+# Detección automática en la red (mDNS/DNS-SD): la APK encuentra la PC sin
+# escribir la IP. Incluye ifaddr (lista de adaptadores de red).
+zeroconf>=0.131

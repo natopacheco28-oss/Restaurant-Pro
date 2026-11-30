@@ -171,6 +171,12 @@ solo para la lógica de negocio, sobre **SQLite**.
 - **Cocina siempre sincronizada**: `comandas` con `since_id:0` devuelve
   todas las comandas activas para retirar las borradas y reflejar cambios.
 - Todas las respuestas caben en **64 KiB** (límite de la APK).
+- **Detección automática (mDNS)**: la PC se anuncia como
+  `_restaurantpro._tcp` («Restaurant Pro - Caja») con su puerto real, y la
+  APK la encuentra sin escribir la IP; la conexión manual sigue igual.
+  Firewall (UDP 5353 + TCP 5510), varias PCs y pruebas:
+  [`docs/DESCUBRIMIENTO_MDNS.md`](docs/DESCUBRIMIENTO_MDNS.md). Buscar desde
+  otra PC: `python scripts/buscar_pc.py 10 --ping`.
 - Protocolo exacto: [`docs/PROTOCOLO_APK.md`](docs/PROTOCOLO_APK.md) ·
   riesgos y propuestas de seguridad:
   [`docs/SEGURIDAD_APK.md`](docs/SEGURIDAD_APK.md). Para probar desde

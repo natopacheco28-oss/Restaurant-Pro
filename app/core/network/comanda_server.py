@@ -82,7 +82,8 @@ class ComandaServer:
                  bus: Any, settings: Any,
                  customer_service: Any = None,
                  waiter_service: Any = None,
-                 menu_sync: Any = None) -> None:
+                 menu_sync: Any = None,
+                 advertiser: Any = None) -> None:
         self._service = comanda_service
         self._catalog = catalog_service
         self._bus = bus
@@ -104,6 +105,16 @@ class ComandaServer:
         self.on_new_comanda = None
         # Intentos fallidos de PIN de desarrollador: ip → (fallos, hasta)
         self._dev_pin_fails: dict[str, tuple[int, float]] = {}
+        # Detección automática (mDNS/DNS-SD): solo un anuncio en la red; el
+        # protocolo TCP no cambia y la conexión manual sigue igual.
+        if advertiser is None:
+            try:
+                from app.core.network.discovery import ServiceAdvertiser  # noqa: PLC0415
+
+                advertiser = ServiceAdvertiser(settings)
+            except Exception:  # noqa: BLE001 — sin anuncio, el servidor sigue
+                advertiser = None
+        self.advertiser = advertiser
 
     # ------------------------------------------------------------------
     # Ciclo de vida
@@ -163,9 +174,46 @@ class ComandaServer:
             from app.application import log  # noqa: PLC0415
 
             log.info("Servidor de comandas escuchando en el puerto %s", self.port)
+            # Anunciar SOLO cuando ya escucha (el anuncio corre en su propio
+            # hilo y nunca impide que el servidor funcione).
+            self._advertise()
             return True
 
+    def _advertise(self) -> None:
+        try:
+            if self.advertiser is not None:
+                self.advertiser.publish(self.port)
+        except Exception as exc:  # noqa: BLE001
+            from app.application import log  # noqa: PLC0415
+
+            log.warning("mDNS: no se pudo iniciar el anuncio: %s", exc)
+
+    def discovery_status(self) -> dict:
+        """Estado de la detección automática para la interfaz."""
+        try:
+            return self.advertiser.status() if self.advertiser is not None else \
+                {"state": "unavailable", "message": "Sin detección automática.",
+                 "name": "", "port": 0, "addresses": []}
+        except Exception as exc:  # noqa: BLE001
+            return {"state": "error", "message": str(exc), "name": "", "port": 0,
+                    "addresses": []}
+
+    def shutdown(self) -> None:
+        """Cierre del programa: retira el anuncio y detiene el servidor."""
+        self.stop()
+        try:
+            if self.advertiser is not None:
+                self.advertiser.shutdown()
+        except Exception:
+            pass
+
     def stop(self) -> None:
+        # Primero se retira el anuncio (los teléfonos dejan de ver esta PC)
+        try:
+            if self.advertiser is not None:
+                self.advertiser.withdraw()
+        except Exception:
+            pass
         with self._lock:
             self._running.clear()
             server, self._server = self._server, None

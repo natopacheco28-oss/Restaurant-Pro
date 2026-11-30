@@ -42,6 +42,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "enabled": True,         # servidor LAN para meseros (APK Android)
         "port": 5510,
         "token": "",             # PIN opcional que debe enviar la APK
+        "discovery": True,       # anunciar por mDNS (_restaurantpro._tcp)
+        "discovery_name": "Caja",  # «Restaurant Pro - Caja» en la APK
     },
     "loyalty": {
         "enabled": False,        # puntos de fidelidad (Ajustes → Seguridad)

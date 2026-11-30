@@ -1691,7 +1691,44 @@ class ComandaController(_Base):
             "port": int(server.port) if server else 5510,
             "running": bool(server.is_running()) if server else False,
             "token": str(self.ctx.settings.get("comandas.token", "") or ""),
+            "discovery_enabled": bool(self.ctx.settings.get("comandas.discovery", True)),
+            "discovery_name": str(self.ctx.settings.get("comandas.discovery_name", "")
+                                  or "Caja"),
+            "discovery": self._discovery_status(),
         }
+
+    def _discovery_status(self) -> dict:
+        server = getattr(self.ctx, "comanda_server", None)
+        if server is None or not hasattr(server, "discovery_status"):
+            return {"state": "unavailable", "message": "Sin detección automática.",
+                    "name": "", "port": 0, "addresses": []}
+        return server.discovery_status()
+
+    @Slot(result="QVariantMap")
+    def discovery_status(self) -> dict:
+        """Estado del anuncio mDNS (la interfaz lo consulta periódicamente)."""
+        return self._discovery_status()
+
+    @Slot(bool, str, result="QVariantMap")
+    def set_discovery(self, enabled: bool, name: str) -> dict:
+        """Activa/desactiva el anuncio mDNS y cambia el nombre de la caja.
+        No toca el servidor TCP ni el protocolo de comandas."""
+        def run():
+            from app.core.network.discovery import instance_name
+
+            label = str(name or "").strip()[:40] or "Caja"
+            self.ctx.settings.set("comandas.discovery", bool(enabled))
+            self.ctx.settings.set("comandas.discovery_name", label)
+            server = getattr(self.ctx, "comanda_server", None)
+            if server is not None and server.is_running() and server.advertiser:
+                server.advertiser.publish(server.port)   # re-anuncia o retira
+            return {"message": (f"La APK verá esta PC como «{instance_name(label)}»."
+                                if enabled else
+                                "Detección automática desactivada. La APK puede "
+                                "conectarse escribiendo la IP.")}
+        payload = self.guarded(run)
+        self.networkCfgChanged.emit()
+        return payload
 
     def _get_network_cfg(self) -> dict:
         return self._network_cfg()

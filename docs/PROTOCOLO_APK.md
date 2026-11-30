@@ -26,6 +26,16 @@ de forma permanente).
 
 Toda respuesta trae `"ok": true|false`; si es `false`, `"message"` legible.
 
+### Detección automática (mDNS / DNS-SD)
+
+La PC anuncia `_restaurantpro._tcp.local.` cuando el servidor ya escucha:
+instancia `Restaurant Pro - <nombre>`, el **puerto real** configurado,
+IPv4 locales y TXT exacto `app=restaurant-pro`, `protocol=2`. La APK
+busca `_restaurantpro._tcp`, resuelve IP/puerto y luego usa **este mismo
+protocolo TCP sin cambios**. El TXT indica compatibilidad, no autentica.
+La conexión manual por IP:puerto sigue siendo válida. Detalles, firewall y
+pruebas: [`DESCUBRIMIENTO_MDNS.md`](DESCUBRIMIENTO_MDNS.md).
+
 ### Cómo se respeta el límite de 64 KiB
 - **`comandas`**: si la lista no cabe, se omiten campos redundantes en este
   orden: `items_text`, `device`, `customer_phone`, `customer_points`,

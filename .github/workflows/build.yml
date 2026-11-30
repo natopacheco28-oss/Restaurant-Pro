@@ -72,6 +72,15 @@ jobs:
       - name: Compilar RestaurantePro.exe
         run: pyinstaller restaurante_pro.spec --noconfirm
 
+      - name: Verificar mDNS dentro del EXE (zeroconf empaquetado)
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "mdns-check.txt"
+          $env:RESTPRO_SELFTEST_MDNS = $out
+          $p = Start-Process -FilePath dist/RestaurantePro/RestaurantePro.exe -Wait -PassThru
+          if (Test-Path $out) { Get-Content $out } else { Write-Host "sin archivo de resultado" }
+          if ($p.ExitCode -ne 0) { throw "El EXE no pudo cargar zeroconf (codigo $($p.ExitCode))" }
+
       - name: Empaquetar carpeta portable en ZIP
         shell: powershell
         run: |

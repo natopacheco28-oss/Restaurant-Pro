@@ -605,192 +605,308 @@ C.Page {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 title: "Cocina / Red — comandas de meseros"
-                ColumnLayout {
+                // Contenido desplazable: en ventanas bajas no se sale de la tarjeta
+                Flickable {
+                    id: netFlick
                     anchors.fill: parent
-                    spacing: 12
+                    clip: true
+                    contentWidth: width
+                    contentHeight: netCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    C.ScrollBar.vertical: C.ScrollBar { policy: C.ScrollBar.AsNeeded }
+                    ColumnLayout {
+                        id: netCol
+                        width: netFlick.width - (netFlick.contentHeight > netFlick.height ? 12 : 0)
+                        spacing: 12
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: "La APK inicia sesión con los usuarios que creas " +
-                              "en Ajustes → Personal: los meseros envían sus " +
-                              "comandas y cocina recibe las órdenes. Funciona " +
-                              "por WiFi o Ethernet (usa la IP de la red a la " +
-                              "que esté conectada la tablet)."
-                        font.pixelSize: 12
-                        color: T.textSec
-                        wrapMode: Text.WordWrap
-                    }
-
-                    RowLayout {
-                        spacing: 10
-                        Text { text: "Servidor de comandas:"
-                               font.pixelSize: 13; color: T.text }
-                        AppButton {
-                            id: netToggle
-                            property bool on: Comandas.networkCfg.running
-                            text: on ? "ACTIVO — detener" : "APAGADO — activar"
-                            variant: on ? "primary" : "subtle"
-                            onClicked: {
-                                SettingsCtl.set("comandas.enabled", !on)
-                                var r = Comandas.restart_server()
-                                Bridge.notify("Cocina / Red", r.message || "",
-                                              r.ok ? "success" : "error")
-                            }
-                        }
-                        Text {
-                            text: "Pendientes ahora: " + Comandas.pendingCount
-                            font.pixelSize: 12; color: T.textSec
-                        }
-                    }
-
-                    RowLayout {
-                        spacing: 10
-                        Text { text: "Puerto:"
-                               font.pixelSize: 13; color: T.text }
-                        Field {
-                            id: portField
-                            Layout.preferredWidth: 100
-                            text: String(Comandas.networkCfg.port)
-                            validator: IntValidator { bottom: 1024; top: 65535 }
-                            onEditingFinished: {
-                                SettingsCtl.set("comandas.port",
-                                                parseInt(text || "5510"))
-                                Comandas.restart_server()
-                            }
-                        }
-                        Text { text: "IP de este PC para la APK:"
-                               font.pixelSize: 13; color: T.text }
-                        Text {
-                            text: String(Comandas.networkCfg.ip || "")
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
-                            color: T.accent
-                        }
-                        Text {
-                            text: Comandas.networkCfg.ip_confirmed
-                                  ? "Verificada (una APK ya se conectó)"
-                                  : "(red principal de este PC)"
-                            font.pixelSize: 11
-                            color: Comandas.networkCfg.ip_confirmed
-                                   ? T.success : T.textSec
-                        }
-                    }
-
-                    RowLayout {
-                        spacing: 10
-                        Text { text: "PIN de seguridad (opcional):"
-                               font.pixelSize: 13; color: T.text }
-                        Field {
-                            id: tokenField
-                            Layout.preferredWidth: 220
-                            text: Comandas.networkCfg.token
-                            onEditingFinished: {
-                                SettingsCtl.set("comandas.token", text.trim())
-                                Comandas.restart_server()
-                            }
-                        }
                         Text {
                             Layout.fillWidth: true
-                            text: "Si defines un PIN, la APK debe enviarlo en " +
-                                  "cada petición (\"token\")."
-                            font.pixelSize: 11; color: T.textSec
+                            text: "La APK inicia sesión con los usuarios que creas " +
+                                  "en Ajustes → Personal: los meseros envían sus " +
+                                  "comandas y cocina recibe las órdenes. Funciona " +
+                                  "por WiFi o Ethernet (usa la IP de la red a la " +
+                                  "que esté conectada la tablet)."
+                            font.pixelSize: 12
+                            color: T.textSec
                             wrapMode: Text.WordWrap
                         }
-                    }
 
-                    // ---------- dispositivos APK conectados ----------
-                    Text { text: "Dispositivos APK conectados (últimos 2 min)"
-                           font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: Comandas.devices.count === 0
-                        text: "Aún no se conecta ningún equipo. Cuando la APK " +
-                              "(Android) se abra y elija su rol, aparecerá aquí."
-                        font.pixelSize: 12; color: T.textSec
-                        wrapMode: Text.WordWrap
-                    }
-                    ListView {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(Comandas.devices.count * 26, 78)
-                        visible: Comandas.devices.count > 0
-                        clip: true
-                        model: Comandas.devices
-                        delegate: RowLayout {
-                            width: parent.width
-                            spacing: 12
-                            Text { text: model.role ? model.role.toUpperCase() : "?"
-                                   font.pixelSize: 11; font.weight: Font.DemiBold
-                                   color: model.role === "mesero" ? T.accent : T.success
-                                   Layout.preferredWidth: 70 }
-                            Text { text: model.name || "(sin nombre)"
-                                   font.pixelSize: 12; color: T.text
-                                   Layout.preferredWidth: 140 }
-                            Text { text: model.ip
-                                   font.pixelSize: 12; color: T.textSec }
-                        }
-                    }
-
-                    // ---------- mesas compartidas ----------
-                    Text { text: "Mesas del restaurante (compartidas con la APK)"
-                           font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Field {
-                            id: newTableName
-                            Layout.preferredWidth: 170
-                            placeholderOverride: "Nombre de mesa"
-                        }
-                        Field {
-                            id: newTableSeats
-                            Layout.preferredWidth: 60
-                            validator: IntValidator { bottom: 1; top: 30 }
-                            text: "4"
-                        }
-                        AppButton {
-                            iconName: "plus"
-                            text: "Agregar mesa"
-                            enabled: newTableName.text.trim().length > 0
-                            onClicked: {
-                                var r = Comandas.add_table(
-                                    newTableName.text.trim(),
-                                    parseInt(newTableSeats.text || "4"))
-                                Bridge.notify("Mesas", r.message || "",
-                                              r.ok ? "success" : "error")
-                                if (r.ok) newTableName.text = ""
+                        RowLayout {
+                            spacing: 10
+                            Text { text: "Servidor de comandas:"
+                                   font.pixelSize: 13; color: T.text }
+                            AppButton {
+                                id: netToggle
+                                property bool on: Comandas.networkCfg.running
+                                text: on ? "ACTIVO — detener" : "APAGADO — activar"
+                                variant: on ? "primary" : "subtle"
+                                onClicked: {
+                                    SettingsCtl.set("comandas.enabled", !on)
+                                    var r = Comandas.restart_server()
+                                    Bridge.notify("Cocina / Red", r.message || "",
+                                                  r.ok ? "success" : "error")
+                                }
+                            }
+                            Text {
+                                text: "Pendientes ahora: " + Comandas.pendingCount
+                                font.pixelSize: 12; color: T.textSec
                             }
                         }
+
+                        RowLayout {
+                            spacing: 10
+                            Text { text: "Puerto:"
+                                   font.pixelSize: 13; color: T.text }
+                            Field {
+                                id: portField
+                                Layout.preferredWidth: 100
+                                text: String(Comandas.networkCfg.port)
+                                validator: IntValidator { bottom: 1024; top: 65535 }
+                                onEditingFinished: {
+                                    SettingsCtl.set("comandas.port",
+                                                    parseInt(text || "5510"))
+                                    Comandas.restart_server()
+                                }
+                            }
+                            Text { text: "IP de este PC para la APK:"
+                                   font.pixelSize: 13; color: T.text }
+                            Text {
+                                text: String(Comandas.networkCfg.ip || "")
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                                color: T.accent
+                            }
+                            Text {
+                                text: Comandas.networkCfg.ip_confirmed
+                                      ? "Verificada (una APK ya se conectó)"
+                                      : "(red principal de este PC)"
+                                font.pixelSize: 11
+                                color: Comandas.networkCfg.ip_confirmed
+                                       ? T.success : T.textSec
+                            }
+                        }
+
+                        RowLayout {
+                            spacing: 10
+                            Text { text: "PIN de seguridad (opcional):"
+                                   font.pixelSize: 13; color: T.text }
+                            Field {
+                                id: tokenField
+                                Layout.preferredWidth: 220
+                                text: Comandas.networkCfg.token
+                                onEditingFinished: {
+                                    SettingsCtl.set("comandas.token", text.trim())
+                                    Comandas.restart_server()
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Si defines un PIN, la APK debe enviarlo en " +
+                                      "cada petición (\"token\")."
+                                font.pixelSize: 11; color: T.textSec
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        // ---------- detección automática (mDNS / DNS-SD) ----------
+                        Rectangle {
+                            id: discoveryBox
+                            objectName: "discoveryBox"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: discoveryCol.implicitHeight + 24
+                            radius: Theme.buttonRadius
+                            color: T.subtle
+                            border.width: 1
+                            border.color: T.border
+                            property var st: Comandas.networkCfg.discovery || ({})
+                            readonly property bool ok: st.state === "published"
+                            readonly property bool warn: st.state === "error" || st.state === "unavailable"
+                                                         || st.state === "no_network"
+                            // el anuncio tarda 1–2 s y la red puede cambiar: refresco ligero
+                            Timer {
+                                interval: 3000
+                                repeat: true
+                                running: discoveryBox.visible && Comandas.networkCfg.running
+                                triggeredOnStart: true
+                                onTriggered: discoveryBox.st = Comandas.discovery_status()
+                            }
+                            ColumnLayout {
+                                id: discoveryCol
+                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                                spacing: 8
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Icon { name: "radar"; size: 18; color: T.accent }
+                                    Text { text: "Detección automática en la red"
+                                           font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
+                                    Item { Layout.fillWidth: true }
+                                    Toggle {
+                                        id: discoveryToggle
+                                        objectName: "discoveryToggle"
+                                        checked: !!Comandas.networkCfg.discovery_enabled
+                                        onToggled: {
+                                            var r = Comandas.set_discovery(checked, discoveryName.text)
+                                            Bridge.notify("Detección automática", r.message || "",
+                                                          r.ok ? "success" : "error")
+                                        }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Text { text: "Nombre que verá la APK:"; font.pixelSize: 12; color: T.textSec }
+                                    Text { text: "Restaurant Pro -"; font.pixelSize: 13; color: T.text }
+                                    Field {
+                                        id: discoveryName
+                                        objectName: "discoveryName"
+                                        Layout.preferredWidth: 180
+                                        text: Comandas.networkCfg.discovery_name || "Caja"
+                                        maximumLength: 40
+                                        enabled: discoveryToggle.checked
+                                        onEditingFinished: {
+                                            if (text.trim() !== (Comandas.networkCfg.discovery_name || "")) {
+                                                var r = Comandas.set_discovery(discoveryToggle.checked, text)
+                                                Bridge.notify("Detección automática", r.message || "",
+                                                              r.ok ? "success" : "error")
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Usa un nombre distinto en cada PC (Caja, Barra, Terraza…)."
+                                        font.pixelSize: 11; color: T.textSec
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+                                    Icon {
+                                        name: discoveryBox.ok ? "circle-check"
+                                            : discoveryBox.warn ? "triangle-alert" : "circle-minus"
+                                        size: 14
+                                        color: discoveryBox.ok ? T.success
+                                             : discoveryBox.warn ? T.warning : T.textMuted
+                                        Layout.alignment: Qt.AlignTop
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: !Comandas.networkCfg.running
+                                              ? "El servidor de comandas está apagado: no se anuncia."
+                                              : (discoveryBox.st.message || "Preparando anuncio…")
+                                        font.pixelSize: 12
+                                        color: discoveryBox.ok ? T.successText
+                                             : discoveryBox.warn ? T.warningText : T.textSec
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "La APK encuentra esta PC sin escribir la IP cuando ambos están " +
+                                          "en la misma red. Es solo un aviso en la red: no verifica la " +
+                                          "identidad de la PC y el inicio de sesión con usuario y PIN " +
+                                          "sigue igual. Si la red lo bloquea, conecta por IP y puerto."
+                                    font.pixelSize: 11; color: T.textSec
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+
+                        // ---------- dispositivos APK conectados ----------
+                        Text { text: "Dispositivos APK conectados (últimos 2 min)"
+                               font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
                         Text {
                             Layout.fillWidth: true
-                            text: Comandas.tables.count + " mesas"
+                            visible: Comandas.devices.count === 0
+                            text: "Aún no se conecta ningún equipo. Cuando la APK " +
+                                  "(Android) se abra y elija su rol, aparecerá aquí."
                             font.pixelSize: 12; color: T.textSec
-                            horizontalAlignment: Text.AlignRight
+                            wrapMode: Text.WordWrap
                         }
-                    }
-                    ListView {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(Comandas.tables.count * 30, 132)
-                        clip: true
-                        model: Comandas.tables
-                        delegate: RowLayout {
-                            width: parent.width
-                            spacing: 10
-                            Rectangle {
-                                width: 26; height: 26; radius: 13
-                                color: T.accent; opacity: 0.12
-                                Text { anchors.centerIn: parent; text: model.id
-                                       font.pixelSize: 11; color: T.accent }
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(Comandas.devices.count * 26, 78)
+                            visible: Comandas.devices.count > 0
+                            clip: true
+                            model: Comandas.devices
+                            delegate: RowLayout {
+                                width: parent.width
+                                spacing: 12
+                                Text { text: model.role ? model.role.toUpperCase() : "?"
+                                       font.pixelSize: 11; font.weight: Font.DemiBold
+                                       color: model.role === "mesero" ? T.accent : T.success
+                                       Layout.preferredWidth: 70 }
+                                Text { text: model.name || "(sin nombre)"
+                                       font.pixelSize: 12; color: T.text
+                                       Layout.preferredWidth: 140 }
+                                Text { text: model.ip
+                                       font.pixelSize: 12; color: T.textSec }
                             }
-                            Text { text: model.name; font.pixelSize: 13
-                                   font.weight: Font.DemiBold; color: T.text
-                                   Layout.preferredWidth: 150 }
-                            Text { text: model.seats + " lugares"
-                                   font.pixelSize: 12; color: T.textSec }
-                            IconButton {
-                                width: 24; height: 24; iconName: "trash-2"
-                                tip: "Eliminar mesa"
-                                iconColor: T.danger
-                                onClicked: Comandas.remove_table(model.id)
+                        }
+
+                        // ---------- mesas compartidas ----------
+                        Text { text: "Mesas del restaurante (compartidas con la APK)"
+                               font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Field {
+                                id: newTableName
+                                Layout.preferredWidth: 170
+                                placeholderOverride: "Nombre de mesa"
+                            }
+                            Field {
+                                id: newTableSeats
+                                Layout.preferredWidth: 60
+                                validator: IntValidator { bottom: 1; top: 30 }
+                                text: "4"
+                            }
+                            AppButton {
+                                iconName: "plus"
+                                text: "Agregar mesa"
+                                enabled: newTableName.text.trim().length > 0
+                                onClicked: {
+                                    var r = Comandas.add_table(
+                                        newTableName.text.trim(),
+                                        parseInt(newTableSeats.text || "4"))
+                                    Bridge.notify("Mesas", r.message || "",
+                                                  r.ok ? "success" : "error")
+                                    if (r.ok) newTableName.text = ""
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: Comandas.tables.count + " mesas"
+                                font.pixelSize: 12; color: T.textSec
+                                horizontalAlignment: Text.AlignRight
+                            }
+                        }
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(Comandas.tables.count * 30, 132)
+                            clip: true
+                            model: Comandas.tables
+                            delegate: RowLayout {
+                                width: parent.width
+                                spacing: 10
+                                Rectangle {
+                                    width: 26; height: 26; radius: 13
+                                    color: T.accent; opacity: 0.12
+                                    Text { anchors.centerIn: parent; text: model.id
+                                           font.pixelSize: 11; color: T.accent }
+                                }
+                                Text { text: model.name; font.pixelSize: 13
+                                       font.weight: Font.DemiBold; color: T.text
+                                       Layout.preferredWidth: 150 }
+                                Text { text: model.seats + " lugares"
+                                       font.pixelSize: 12; color: T.textSec }
+                                IconButton {
+                                    width: 24; height: 24; iconName: "trash-2"
+                                    tip: "Eliminar mesa"
+                                    iconColor: T.danger
+                                    onClicked: Comandas.remove_table(model.id)
+                                }
                             }
                         }
                     }

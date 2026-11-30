@@ -59,7 +59,41 @@ def _show_fatal(title: str, detail: str) -> None:
         pass
 
 
+def _selftest_mdns(out_path: str) -> int:
+    """Diagnóstico de empaquetado (CI): ¿el EXE trae zeroconf/ifaddr?
+
+    No abre ventanas ni toca datos ni la red: solo importa la biblioteca
+    (incluidos sus módulos compilados), arma un ServiceInfo como el real y
+    escribe el resultado en `out_path`. Código 0 = correcto.
+    """
+    lines = []
+    code = 0
+    try:
+        import ifaddr  # noqa: F401
+        import zeroconf
+        from zeroconf import IPVersion, ServiceInfo, Zeroconf  # noqa: F401
+
+        from app.core.network import discovery
+
+        info = discovery._default_service_info(
+            5510, discovery.instance_name("Caja"), "restaurantpro-ci.local.",
+            ["192.168.1.50"])
+        lines.append(f"zeroconf {zeroconf.__version__} OK")
+        lines.append(f"servicio {info.name} puerto {info.port} TXT {info.properties}")
+        lines.append(f"IPv4 locales: {discovery.local_ipv4_addresses()}")
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"ERROR: {type(exc).__name__}: {exc}")
+        code = 3
+    try:
+        Path(out_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return code
+
+
 def main() -> int:
+    if os.environ.get("RESTPRO_SELFTEST_MDNS"):
+        return _selftest_mdns(os.environ["RESTPRO_SELFTEST_MDNS"])
     # Política HiDPI antes de crear la aplicación
     from PySide6.QtCore import Qt, QTimer, QUrl, qInstallMessageHandler
     from PySide6.QtGui import QIcon
@@ -212,6 +246,11 @@ def main() -> int:
             log.warning("Respaldo automático al cerrar falló: %s", exc)
 
     app.aboutToQuit.connect(_backup_on_close)
+
+    # Retira el anuncio mDNS y detiene el servidor de comandas al cerrar
+    from app.application import shutdown_network  # noqa: E402
+
+    app.aboutToQuit.connect(shutdown_network)
 
     if SMOKE_OUT:
         out = Path(SMOKE_OUT)
