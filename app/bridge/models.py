@@ -190,7 +190,7 @@ class CustomersModel(TableModel):
     """Clientes con puntos de fidelidad (combo de comanda/cobro)."""
     def __init__(self, parent=None):
         super().__init__(["id", "name", "phone", "points", "active",
-                          "visits", "label"], parent)
+                          "visits", "notes", "label"], parent)
 
 
 class TablesModel(TableModel):

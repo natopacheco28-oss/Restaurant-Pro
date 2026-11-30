@@ -31,7 +31,15 @@ solo para la lógica de negocio, sobre **SQLite**.
   precio ≥ 0, sin duplicados).
 - Las tablas y listas se actualizan al instante **sin reiniciar** el programa.
 
-### 📦 3. Inventario (almacén con 5 vistas)
+### 👥 3. Clientes y puntos de fidelidad
+- Pestaña **Clientes** (entre Catálogo y Almacén) para administrar clientes y
+  sus datos: alta/edición/baja con nombre, teléfono y notas.
+- **Puntos de fidelidad**: por cada $100 de compra el cliente gana 1 punto
+  (1 punto = $1). Se consulta y ajusta el saldo manualmente desde la ficha
+  del cliente (historial de puntos incluido).
+- Los clientes se registran en automático al vender; aquí se gestionan a mano.
+
+### 📦 4. Inventario (almacén con 5 vistas)
 - **Insumos**: unidad, stock, mínimo, **ideal de reposición**, costo,
   proveedor e insignias de estado (Normal / Bajo / Agotado).
 - **Kardex inmutable**: fecha/hora, insumo, tipo (entrada, salida, merma o
@@ -66,7 +74,7 @@ solo para la lógica de negocio, sobre **SQLite**.
 - Opcional: **notificación de Windows (bandeja)** si el programa está
   minimizado.
 
-### 📊 4. Estadísticas
+### 📊 5. Estadísticas
 - Ventas por día/semana/mes con filtro por **rango de fechas** (preajustes o
   fechas personalizadas).
 - Productos más vendidos, ventas por método de pago, **ticket promedio** y
@@ -85,12 +93,20 @@ solo para la lógica de negocio, sobre **SQLite**.
 - Para **editar Catálogo o Inventario** se pide la clave **una sola vez por
   sesión**, con indicador visible de «modo edición activo» y botón para
   bloquear de nuevo. Se bloquea automáticamente al cerrar el programa.
-- Menú **oculto con `Ctrl+P`** (sin botón visible que lo delate) con dos
-  opciones: cambiar la clave maestra y **borrar base de datos y órdenes** —
-  reinicia ventas, órdenes, sesiones de caja, kardex, lotes, listas de
-  compras y alertas atendidas (el stock vuelve a 0), conservando catálogo,
-  insumos y ajustes. Pide escribir «BORRAR» para confirmar y crea un
-  **respaldo de seguridad** antes de eliminar.
+- Menú **oculto con `Ctrl+P`** (sin botón visible que lo delate): pide la
+  **clave maestra** (modo edición) y, al desbloquear, abre el menú de
+  mantenimiento con tres opciones:
+  - **Cambiar la clave maestra** (la opción que ya existía).
+  - **Restablecer TODO el software** («dejar desde cero»): borra menú/catálogo,
+    clientes y puntos, personal de la APK, comandas, ventas, caja, inventario,
+    compras y los datos del negocio; **borra la clave maestra** (edición) para
+    dejarla desde cero y **conserva el inicio de sesión** (licencia) para
+    seguir entrando con el usuario ya creado. Pide escribir «REINICIAR» para
+    confirmar y crea un **respaldo de seguridad** antes de eliminar.
+  - **Reinicio parcial de datos operativos** (escribir «BORRAR»): reinicia
+    ventas, órdenes, sesiones de caja, kardex, lotes, listas de compras y
+    alertas atendidas (el stock vuelve a 0), conservando catálogo, insumos y
+    ajustes.
 - Límite de intentos fallidos con **retraso progresivo** (1s → 2s → 4s… máx 60s).
 
 > ¿Olvidaste la clave? No existe recuperación automática (por diseño). Para
@@ -138,6 +154,27 @@ solo para la lógica de negocio, sobre **SQLite**.
   (#2563EB en claro / #3B82F6 en oscuro) aplicada de forma consistente en
   botones, tablas, formularios, gráficas y modales de la interfaz QML.
 - Datos y respaldos (carpeta configurable, respaldar/restaurar, abrir carpeta).
+
+### 📱 APK de meseros y cocina (Restaurant Pro Móvil 1.1)
+- **Fotos del menú en la APK**: la foto que se asigna a cada producto en el
+  Catálogo se copia a `data/imgs/productos/` y la APK recibe su miniatura
+  (`image_available` en `menu` + acción `product_image`: JPEG ≤ 512 px,
+  ≤ 56 000 caracteres Base64). Sin foto, la APK muestra una imagen genérica.
+- **Usuario eliminado**: la APK consulta `user_status` cada ~15 s; si el
+  usuario se eliminó en **Ajustes → Personal**, recibe `registered:false` y
+  cierra la sesión. Al eliminarlo se borran, en una transacción, **solo las
+  comandas que él creó desde la APK** (no las de otros, ni las creadas en la
+  PC, ni las que cocina solo atendió, ni las ventas).
+- **Restablecer datos de un usuario** (`reset_user_data`, desde la APK con
+  el PIN de desarrollador): borra solo sus comandas propias y conserva la
+  cuenta. Es seguro reintentarlo.
+- **Cocina siempre sincronizada**: `comandas` con `since_id:0` devuelve
+  todas las comandas activas para retirar las borradas y reflejar cambios.
+- Todas las respuestas caben en **64 KiB** (límite de la APK).
+- Protocolo exacto: [`docs/PROTOCOLO_APK.md`](docs/PROTOCOLO_APK.md) ·
+  riesgos y propuestas de seguridad:
+  [`docs/SEGURIDAD_APK.md`](docs/SEGURIDAD_APK.md). Para probar desde
+  cualquier PC de la red: `python scripts/comanda_client.py <IP> menu`.
 
 ### 🖨️ Impresión de tickets
 - Papel **58 mm (32 caracteres)** o **80 mm (48 caracteres)**, seleccionable.
@@ -202,8 +239,8 @@ app/
 ├── qml/                    ← INTERFAZ GRÁFICA (Qt Quick / QML)
 │   ├── Theme/              ← singleton del sistema de diseño (métricas)
 │   ├── components/         ← botones, tablas, tarjetas, KPIs, modales, toasts…
-│   └── pages/              ← MainWindow + páginas POS, Catálogo, Almacén,
-│                              Compras, Estadísticas y Ajustes (+ diálogos)
+│   └── pages/              ← MainWindow + páginas POS, Catálogo, Clientes,
+│                              Almacén, Compras, Estadísticas y Ajustes (+ diálogos)
 ├── core/
 │   ├── paths.py            ← rutas portables junto al .exe
 │   ├── settings.py         ← configuración JSON con defaults fusionados

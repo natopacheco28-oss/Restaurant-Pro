@@ -591,19 +591,24 @@ class CatalogController(_Base):
         recipe = args.get("recipe") or []
 
         def run():
+            # La foto se copia a data/imgs/productos (portable): no se pierde
+            # si el original se mueve y la APK recibe su miniatura.
+            from app.core.network.menu_sync import store_product_image
+
+            stored_image = store_product_image(image)
             recipe_tuples = [
                 (int(r["ingredient_id"]), float(r["quantity"])) for r in recipe
             ]
             if product_id in (None, "", 0):
                 new_id = self.ctx.catalog.add_product(
-                    name, price, category_id=category_id, image=image,
+                    name, price, category_id=category_id, image=stored_image,
                     available=available)
                 if recipe_tuples:
                     self.ctx.catalog.set_recipe(int(new_id), recipe_tuples)
                 return {"id": new_id}
             self.ctx.catalog.update_product(
                 int(product_id), name, price, category_id=category_id,
-                image=image, available=available)
+                image=stored_image, available=available)
             self.ctx.catalog.set_recipe(int(product_id), recipe_tuples)
             return {"id": int(product_id)}
 
@@ -1280,6 +1285,49 @@ class SecurityController(_Base):
                     pass
         return payload
 
+    @Slot(str, result="QVariantMap")
+    def factory_reset(self, confirm_text: str) -> dict:
+        """Restablece el software a estado de fábrica (botón «restablecer TODO»).
+
+        Borra menú/catálogo, clientes, personal de la APK, comandas, ventas,
+        inventario, compras y los datos del negocio; BORRA la clave maestra
+        (edición) para dejarla «desde cero» y conserva la licencia / inicio de
+        sesión para no obligar a recrear el usuario de acceso. Se hace un
+        respaldo previo y se emiten las señales para que la interfaz se refresque vacía.
+        """
+        if confirm_text.strip() != "REINICIAR":
+            return _fail("Escribe REINICIAR para confirmar.")
+        backup_name = ""
+        try:
+            backup_name = self.ctx.backup.backup_now("pre-reset").name
+        except Exception:
+            pass
+        from app.core.services.maintenance_service import factory_reset as do_factory_reset
+
+        try:
+            counts = do_factory_reset(self.ctx)
+        except Exception as exc:
+            return _fail(exc)
+        # Refrescar toda la interfaz con los datos vacíos (sin dañar funciones)
+        bus = self.ctx.bus
+        for signal_name in ("productsChanged", "categoriesChanged",
+                            "ingredientsChanged", "movementsChanged",
+                            "lotsChanged", "shoppingListChanged",
+                            "salesChanged", "cashSessionChanged",
+                            "comandasChanged", "customersChanged",
+                            "waitersChanged", "settingsChanged"):
+            try:
+                getattr(bus, signal_name).emit()
+            except AttributeError:
+                pass
+        message = ("Software restablecido a su estado inicial: sin menú, "
+                   "clientes, personal de la APK ni datos del negocio. La clave "
+                   "maestra se borró (al reiniciar pedirá crear una nueva) y tu "
+                   "inicio de sesión se conservó.")
+        if backup_name:
+            message += f" Respaldo previo: {backup_name}"
+        return _ok(counts=counts, message=message)
+
 
 # ======================================================================
 # Alertas del almacén
@@ -1331,7 +1379,7 @@ class ComandaController(_Base):
     def tables(self):
         return self._tables
 
-    # --- dispositivos APK conectados (últimos 10 min) ---
+    # --- dispositivos APK conectados (últimos 2 min) ---
     @Property(QObject, constant=True)
     def devices(self):
         return self._devices
@@ -1576,8 +1624,25 @@ class WaitersController(_Base):
             return _fail(exc)
         self.refresh()
         role_label = "Cocina" if waiter.get("role") == "cocina" else "Mesero"
-        return _ok(waiter=waiter,
-                   message=f"{role_label} «{waiter['name']}» eliminado.")
+        deleted = int(waiter.get("history_deleted") or 0)
+        message = f"{role_label} «{waiter['name']}» eliminado"
+        if deleted:
+            message += (f" junto con su historial ({deleted} "
+                        f"comanda{'s' if deleted != 1 else ''}).")
+        else:
+            message += " (no tenía historial de comandas)."
+        return _ok(waiter=waiter, history_deleted=deleted, message=message)
+
+    @Slot(int, result=int)
+    def history_count(self, waiter_id: int) -> int:
+        """Comandas que se borrarán junto con el usuario (para confirmar)."""
+        service = getattr(self.ctx, "waiters", None)
+        if service is None:
+            return 0
+        try:
+            return int(service.history_count(int(waiter_id)))
+        except Exception:
+            return 0
 
     @Slot(int, str, result="QVariantMap")
     def set_pin(self, waiter_id: int, pin: str) -> dict:
@@ -1651,17 +1716,18 @@ class CustomersController(_Base):
                     "points": int(r["points"] or 0),
                     "active": int(r.get("active") or 0),
                     "visits": int(r.get("visits") or 0),
+                    "notes": str(r.get("notes") or ""),
                     "label": label})
         self._customers.set_rows(rows)
         self.listChanged.emit()
 
     @Slot(str, str, result="QVariantMap")
-    def register(self, name: str, phone: str) -> dict:
+    def register(self, name: str, phone: str, notes: str = "") -> dict:
         service = getattr(self.ctx, "customers", None)
         if service is None:
             return _fail("Clientes no disponibles")
         try:
-            customer = service.register(name, phone)
+            customer = service.register(name, phone, notes)
         except Exception as exc:
             return _fail(exc)
         self.refresh()
@@ -1669,14 +1735,77 @@ class CustomersController(_Base):
                    message=f"Cliente «{customer['name']}» registrado "
                            f"({int(customer['points'] or 0)} pts).")
 
+    @Slot(int, str, str, str, result="QVariantMap")
+    def update_customer(self, customer_id: int, name: str, phone: str,
+                       notes: str) -> dict:
+        """Actualiza los datos de un cliente existente (alta/edición)."""
+        service = getattr(self.ctx, "customers", None)
+        if service is None:
+            return _fail("Clientes no disponibles")
+        try:
+            customer = service.update_customer(int(customer_id), name, phone,
+                                              notes)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(customer=customer,
+                   message=f"Cliente «{customer['name']}» actualizado.")
+
+    @Slot(int, result="QVariantMap")
+    def delete_customer(self, customer_id: int) -> dict:
+        """Elimina un cliente (la UI pide confirmación antes)."""
+        service = getattr(self.ctx, "customers", None)
+        if service is None:
+            return _fail("Clientes no disponibles")
+        try:
+            customer = service.delete_customer(int(customer_id))
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(customer=customer,
+                   message=f"Cliente «{customer.get('name', '')}» eliminado.")
+
+    @Slot(int, int, str, result="QVariantMap")
+    def adjust_points(self, customer_id: int, delta: int,
+                     concept: str) -> dict:
+        """Suma/resta puntos manualmente (admin) y registra el movimiento."""
+        service = getattr(self.ctx, "customers", None)
+        if service is None:
+            return _fail("Clientes no disponibles")
+        try:
+            customer = service.adjust_points(int(customer_id), int(delta),
+                                            concept)
+        except Exception as exc:
+            return _fail(exc)
+        self.refresh()
+        return _ok(customer=customer, message="Puntos actualizados.")
+
+    @Slot(int, result="QVariantMap")
+    def get_customer(self, customer_id: int) -> dict:
+        """Datos completos de un cliente (edición en el diálogo)."""
+        service = getattr(self.ctx, "customers", None)
+        if service is None:
+            return _fail("Clientes no disponibles")
+        try:
+            c = service.get_customer(int(customer_id))
+        except Exception as exc:
+            return _fail(exc)
+        return _ok(id=int(c["id"]), name=c["name"],
+                   phone=str(c.get("phone") or ""),
+                   notes=str(c.get("notes") or ""),
+                   points=int(c.get("points") or 0),
+                   visits=int(c.get("visits") or 0),
+                   active=int(c.get("active") or 0))
+
     @Slot(int, result="QVariantMap")
     def customer_at(self, index: int) -> dict:
         """Cliente del modelo por índice (para el combo de comanda/cobro)."""
         if 0 <= int(index) < self._customers.rowCount():
             row = self._customers.rows[int(index)]
             return _ok(id=int(row["id"]), name=row["name"],
-                       phone=row["phone"], points=int(row["points"]))
-        return _ok(id=0, name="", phone="", points=0)
+                       phone=row["phone"], points=int(row["points"]),
+                       notes=row.get("notes", ""))
+        return _ok(id=0, name="", phone="", points=0, notes="")
 
     @Slot(int, bool, result="QVariantMap")
     def set_active(self, customer_id: int, active: bool) -> dict:
@@ -1962,9 +2091,14 @@ class UiBridge(_Base):
     @Slot(str, result=str)
     def file_url(self, path: str) -> str:
         """Ruta de imagen (portable) → URL file:// para QML Image."""
+        from app.core.network.menu_sync import resolve_image
         from app.core.paths import resolve_portable
 
-        resolved = resolve_portable(path) if path else None
+        if not path:
+            return ""
+        # Productos antiguos guardaron la URL del selector (file:///…)
+        resolved = resolve_image(path) if str(path).startswith("file:") \
+            else resolve_portable(path)
         if resolved is None or not resolved.exists():
             return ""
         return "file:///" + str(resolved).replace("\\", "/").lstrip("/")

@@ -152,6 +152,60 @@ class CustomerService:
         return self.get_customer(customer_id)
 
     # ------------------------------------------------------------------
+    # Edición y baja (admin del negocio)
+    # ------------------------------------------------------------------
+
+    def update_customer(self, customer_id: int, name: str = "",
+                        phone: str = "", notes: str = "") -> dict:
+        """Actualiza nombre, teléfono y notas de un cliente existente."""
+        existing = self.get_customer(customer_id)
+        if name is None:
+            name = ""
+        name = str(name).strip() or str(existing["name"] or "").strip()
+        if len(name) < 2:
+            raise CustomerError(
+                "El nombre del cliente necesita al menos 2 caracteres.")
+        phone = _PHONE_CLEAN.sub("", str(phone or ""))
+        if phone and len(phone) < 7:
+            raise CustomerError("El teléfono no es válido (mínimo 7 dígitos).")
+        notes = (notes or "").strip()
+        self.db.execute(
+            "UPDATE customers SET name = ?, phone = ?, notes = ? WHERE id = ?",
+            (name, phone, notes, int(customer_id)))
+        self.bus.customersChanged.emit()
+        return self.get_customer(int(customer_id))
+
+    def delete_customer(self, customer_id: int) -> dict:
+        """Elimina un cliente y su kardex de puntos (CONFIRMAR en la UI)."""
+        customer = self.get_customer(customer_id)  # valida existencia
+        self.db.execute(
+            "DELETE FROM customers WHERE id = ?", (int(customer_id),))
+        self.bus.customersChanged.emit()
+        return dict(customer)
+
+    def adjust_points(self, customer_id: int, delta: int,
+                     concept: str = "Ajuste manual") -> dict:
+        """Suma/resta puntos manualmente (admin) y registra el movimiento."""
+        customer = self.get_customer(customer_id)
+        delta = int(round(float(delta)))
+        balance = int(customer["points"] or 0) + delta
+        if balance < 0:
+            balance = 0
+            delta = -int(customer["points"] or 0)
+        self.db.execute(
+            "UPDATE customers SET points = ?, "
+            "earned_total = earned_total + ? WHERE id = ?",
+            (balance, max(delta, 0), int(customer_id)))
+        self.db.execute(
+            "INSERT INTO customer_points "
+            "(customer_id, sale_id, delta, balance, concept) "
+            "VALUES (?, NULL, ?, ?, ?)",
+            (int(customer_id), delta, balance,
+             str(concept or "Ajuste manual").strip() or "Ajuste manual"))
+        self.bus.customersChanged.emit()
+        return self.get_customer(int(customer_id))
+
+    # ------------------------------------------------------------------
     # Acumulación de puntos (misma transacción que el cobro de la venta)
     # ------------------------------------------------------------------
 

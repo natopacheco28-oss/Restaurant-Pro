@@ -47,9 +47,16 @@ class ComandaService:
         device: str = "",
         customer_id: int = 0,
         waiter_id: int = 0,
+        created_by_id: int = 0,
+        created_by_role: str = "",
     ) -> dict:
         """Crea una comanda con folio incremental. `items`:
-        [{"product_id": int, "name": str, "qty": num, "note": str}, …]."""
+        [{"product_id": int, "name": str, "qty": num, "note": str}, …].
+
+        `created_by_id`/`created_by_role`: usuario AUTENTICADO de la APK que
+        la crea (propietario). Las comandas de la PC lo dejan vacío: son
+        datos compartidos y nunca se borran al restablecer a un usuario.
+        """
         clean_items: list[dict] = []
         for raw in items or []:
             name = str(raw.get("name") or "").strip()
@@ -75,6 +82,11 @@ class ComandaService:
         if waiter_id:
             waiter = self.db.one(
                 "SELECT name FROM waiters WHERE id = ?", (waiter_id,))["name"]
+        created_by_id = self._resolve_waiter(created_by_id)
+        created_by_role = (str(created_by_role or "").strip().lower()
+                           if created_by_id else "")
+        if created_by_role not in ("", "mesero", "cocina"):
+            created_by_role = ""
         with self.db.transaction() as conn:  # folio sin carreras
             row = conn.execute(
                 "SELECT COALESCE(MAX(folio), 0) + 1 AS next_folio "
@@ -83,13 +95,16 @@ class ComandaService:
             conn.execute(
                 """
                 INSERT INTO comandas (folio, waiter, table_name, note, items,
-                                      status, device, customer_id, waiter_id)
-                VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?, ?)
+                                      status, device, customer_id, waiter_id,
+                                      created_by_id, created_by_role)
+                VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?, ?, ?, ?)
                 """,
                 (folio, (waiter or "").strip(), (table_name or "").strip(),
                  (note or "").strip(), json.dumps(clean_items, ensure_ascii=False),
                  (device or "").strip(), int(customer_id) if customer_id else None,
-                 int(waiter_id) if waiter_id else None),
+                 int(waiter_id) if waiter_id else None,
+                 int(created_by_id) if created_by_id else None,
+                 created_by_role),
             )
         payload = self.get_comanda(self._last_id())
         self.bus.comandasChanged.emit()
@@ -182,6 +197,12 @@ class ComandaService:
                 row["customer_points"] = int(cust["points"] or 0)
         if row.get("waiter_id") is None:
             row["waiter_id"] = 0
+        if row.get("kitchen_id") is None:
+            row["kitchen_id"] = 0
+        row.setdefault("kitchen_user", "")
+        if row.get("created_by_id") is None:
+            row["created_by_id"] = 0
+        row.setdefault("created_by_role", "")
         if "customer_name" not in row:
             row["customer_name"] = ""
             row["customer_phone"] = ""
@@ -198,6 +219,17 @@ class ComandaService:
         row["status_label"] = STATUS_LABELS.get(row.get("status", ""),
                                                 row.get("status"))
         return row
+
+    # ------------------------------------------------------------------
+    # Datos propios de un usuario (restablecer / eliminar usuario)
+    # ------------------------------------------------------------------
+
+    def owned_count(self, user_id: int) -> int:
+        """Comandas CREADAS por el usuario (created_by_id)."""
+        row = self.db.one(
+            "SELECT COUNT(*) AS n FROM comandas WHERE created_by_id = ?",
+            (int(user_id),))
+        return int(row["n"]) if row else 0
 
     # ------------------------------------------------------------------
     # Mesas del restaurante (compartidas PC ⇄ APK Android)
@@ -274,14 +306,33 @@ class ComandaService:
     # Transiciones de estado (flujo de cocina)
     # ------------------------------------------------------------------
 
-    def set_status(self, comanda_id: int, status: str) -> dict:
+    def set_status(self, comanda_id: int, status: str,
+                   kitchen_id: int = 0, kitchen_user: str = "") -> dict:
+        """Avanza el estado. Con `kitchen_id`/`kitchen_user` (APK cocina)
+        queda registrado, solo como dato informativo, quién de cocina la
+        atendió. Cambiar el estado NO hace a cocina propietaria de la
+        comanda (no se borra al restablecer/eliminar a ese usuario)."""
         if status not in STATUSES:
             raise ComandaError(f"Estado inválido: {status}")
-        self.db.execute(
-            "UPDATE comandas SET status = ?, "
-            "updated_at = datetime('now', 'localtime') WHERE id = ?",
-            (status, int(comanda_id)),
-        )
+        kitchen_id = self._resolve_waiter(kitchen_id)
+        kitchen_user = str(kitchen_user or "").strip()
+        if kitchen_id:
+            kitchen_user = str(self.db.one(
+                "SELECT name FROM waiters WHERE id = ?",
+                (kitchen_id,))["name"])
+        if kitchen_id or kitchen_user:
+            self.db.execute(
+                "UPDATE comandas SET status = ?, kitchen_id = ?, "
+                "kitchen_user = ?, "
+                "updated_at = datetime('now', 'localtime') WHERE id = ?",
+                (status, kitchen_id or None, kitchen_user, int(comanda_id)),
+            )
+        else:
+            self.db.execute(
+                "UPDATE comandas SET status = ?, "
+                "updated_at = datetime('now', 'localtime') WHERE id = ?",
+                (status, int(comanda_id)),
+            )
         payload = self.get_comanda(comanda_id)
         self.bus.comandasChanged.emit()
         return payload

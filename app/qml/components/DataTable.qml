@@ -109,7 +109,7 @@ ListView {
                         }
                     }
 
-                    // celda de acciones (editar / eliminar)
+                    // celda de acciones (editar / eliminar / puntos)
                     Row {
                         visible: modelData.type === "actions"
                         anchors.centerIn: parent
@@ -127,6 +127,13 @@ ListView {
                             glyph: "🗑"; tip: "Eliminar"
                             glyphColor: list.currentRow === rowItem.rowIndex ? T.danger : T.textSec
                             onClicked: list.actionClicked(rowItem.rowIndex, "delete")
+                        }
+                        IconButton {
+                            width: 26; height: 26
+                            visible: modelData.act === "points"
+                            glyph: "★"; tip: "Puntos e historial"
+                            glyphColor: list.currentRow === rowItem.rowIndex ? T.accent : T.textSec
+                            onClicked: list.actionClicked(rowItem.rowIndex, "points")
                         }
                     }
 

@@ -133,23 +133,111 @@ class WaiterService:
         self.bus.waitersChanged.emit()
         return self.get_waiter(waiter_id)
 
-    def delete_waiter(self, waiter_id: int) -> dict:
-        """Elimina al personal PERMANENTEMENTE (deja de existir en la APK).
+    # -- datos propios del usuario (APK 1.1) -----------------------------
+    #
+    # «Datos propios» = registros cuyo PROPIETARIO es inequívocamente ese
+    # usuario. Hoy el único registro que crea un usuario de la APK es la
+    # comanda, y su propietario es `comandas.created_by_id` (migración v9).
+    # NO cuentan como propios:
+    #   - comandas que solo llevan su nombre/waiter_id (la PC puede crear
+    #     comandas manuales asignadas a un mesero),
+    #   - comandas que cocina solo avanzó de estado (kitchen_id),
+    #   - comandas antiguas sin created_by_id (propietario no determinable),
+    #   - mesas, clientes, ventas y catálogo (datos compartidos).
 
-        Las comandas que envió conservan su nombre en el texto histórico;
-        solo se limpia la referencia waiter_id para no romper la FK.
+    def owned_comanda_count(self, user_id: int) -> int:
+        row = self.db.one(
+            "SELECT COUNT(*) AS n FROM comandas WHERE created_by_id = ?",
+            (int(user_id),))
+        return int(row["n"]) if row else 0
+
+    def history_count(self, waiter_id: int) -> int:
+        """Cuántas comandas propias se borrarán junto con el usuario."""
+        return self.owned_comanda_count(waiter_id)
+
+    @staticmethod
+    def _delete_owned(conn, user_id: int) -> int:
+        cursor = conn.execute(
+            "DELETE FROM comandas WHERE created_by_id = ?", (int(user_id),))
+        return max(int(cursor.rowcount or 0), 0)
+
+    def get_registered(self, user_id: int, role: str) -> Optional[dict]:
+        """Usuario registrado con ESE id y ESE rol (activo o no)."""
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            return None
+        if user_id <= 0:
+            return None
+        row = self.db.one("SELECT * FROM waiters WHERE id = ?", (user_id,))
+        if row is None or str(row["role"] or "mesero") != str(role or ""):
+            return None
+        return self._clean(dict(row))
+
+    def reset_user_data(self, user_id: int, role: str) -> dict:
+        """Borra SOLO los datos propios del usuario; la cuenta se conserva.
+
+        Idempotente: repetirlo cuando ya no quedan datos devuelve 0 borrados
+        y no afecta a nadie más. Todo ocurre en una transacción.
+        """
+        try:
+            user_id = int(user_id)
+        except (TypeError, ValueError):
+            raise WaiterError("user_id inválido.") from None
+        if user_id <= 0:
+            raise WaiterError("El usuario genérico del modo libre (user_id 0) "
+                              "no tiene datos que restablecer.")
+        role = str(role or "").strip()
+        if role not in ROLES:
+            raise WaiterError("Rol inválido (usa «mesero» o «cocina»).")
+        row = self.db.one("SELECT * FROM waiters WHERE id = ?", (user_id,))
+        if row is None:
+            raise WaiterError("Usuario no registrado en la PC.")
+        if str(row["role"] or "mesero") != role:
+            raise WaiterError(f"El usuario #{user_id} no está registrado "
+                              f"con el rol «{role}».")
+        with self.db.transaction() as conn:
+            deleted = self._delete_owned(conn, user_id)
+        if deleted:
+            try:
+                self.bus.comandasChanged.emit()
+            except AttributeError:
+                pass
+        return {"user_id": user_id, "role": role, "name": str(row["name"]),
+                "deleted_count": deleted}
+
+    def delete_waiter(self, waiter_id: int) -> dict:
+        """Elimina al personal PERMANENTEMENTE junto con sus DATOS PROPIOS.
+
+        Deja de existir en la APK (user_status → registered:false) y se
+        borran, en la misma transacción, las comandas que CREÓ desde la APK.
+        Las comandas de otros, las creadas en la PC (aunque lo nombren) y
+        las antiguas sin propietario se conservan: solo se limpian sus
+        referencias (waiter_id / kitchen_id) y conservan el nombre en texto.
+        Las VENTAS cobradas no se tocan. El id no se reutiliza (AUTOINCREMENT).
         """
         row = self.db.one("SELECT * FROM waiters WHERE id = ?",
                           (int(waiter_id),))
         if row is None:
             raise WaiterError(f"No existe el personal #{waiter_id}.")
-        self.db.execute(
-            "UPDATE comandas SET waiter_id = NULL WHERE waiter_id = ?",
-            (int(waiter_id),))
-        self.db.execute("DELETE FROM waiters WHERE id = ?",
-                        (int(waiter_id),))
+        with self.db.transaction() as conn:
+            deleted = self._delete_owned(conn, int(waiter_id))
+            conn.execute(
+                "UPDATE comandas SET waiter_id = NULL WHERE waiter_id = ?",
+                (int(waiter_id),))
+            conn.execute(
+                "UPDATE comandas SET kitchen_id = NULL WHERE kitchen_id = ?",
+                (int(waiter_id),))
+            conn.execute("DELETE FROM waiters WHERE id = ?",
+                         (int(waiter_id),))
         self.bus.waitersChanged.emit()
+        if deleted:
+            try:
+                self.bus.comandasChanged.emit()
+            except AttributeError:
+                pass
         result = self._clean(dict(row))
+        result["history_deleted"] = deleted
         return result
 
     def set_pin(self, waiter_id: int, pin: str = "") -> dict:

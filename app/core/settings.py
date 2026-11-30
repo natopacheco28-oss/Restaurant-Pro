@@ -155,3 +155,16 @@ class Settings:
     def as_dict(self) -> dict:
         with self._lock:
             return copy.deepcopy(self._data)
+
+    def reset_to_defaults(self) -> None:
+        """Restaura TODA la configuración a los valores de fábrica.
+
+        Usado por el «restablecer TODO» del menú oculto (Ctrl+P): borra el
+        nombre, logo y demás datos del negocio, y vuelve los ajustes a cero,
+        Solo toca este JSON de ajustes: la clave maestra (la borra aparte
+        `maintenance_service.factory_reset`) y la licencia / inicio de sesión
+        (data/license.json, que se conserva) viven en archivos separados.
+        """
+        with self._lock:
+            self._data = copy.deepcopy(DEFAULT_SETTINGS)
+            self.save()

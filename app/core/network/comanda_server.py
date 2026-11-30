@@ -9,13 +9,33 @@ Ajustes → Cocina / Red) y puede:
                                                 → inicia sesión el personal
                                                   dado de alta en la PC
     {"action": "waiters", "role": "…"}          → personal de alta (login APK)
-    {"action": "menu"}                          → productos disponibles
+    {"action": "menu"}                          → menú completo (productos,
+                                                  categorías, image_id y
+                                                  menu_version)
+    {"action": "sync", "menu_version": "…"}     → ¿cambió el menú? Si cambió
+                                                  devuelve el menú completo
+    {"action": "image", "product_id": 5}        → miniatura JPEG en base64
+    {"action": "images", "product_ids": [..]}   → varias miniaturas (máx. 30)
+  APK Restaurant Pro Móvil 1.1:
+    {"action": "product_image", "product_id": 12} → miniatura JPEG base64
+    {"action": "user_status", "user_id": 42, "role": "mesero"}
+                                                → ¿sigue registrado?
+    {"action": "reset_user_data", "user_id": 42, "role": "mesero",
+     "developer_pin": "…"}                      → borra SOLO sus datos propios
     {"action": "new_comanda", …}                → envía una comanda (mesero)
     {"action": "comandas", "status": "…"}       → lista comandas (cocina lee
                                                   las órdenes con polling)
 
 Respuesta: una línea JSON con {"ok": true|false, …}. Si se configura un
 PIN (Ajustes → Cocina / Red), toda petición debe incluir "token": el PIN.
+
+Límite: cada respuesta debe caber en 64 KiB (límite de la APK 1.1); las
+listas grandes se compactan quitando campos redundantes.
+
+Sesión: tras el `login`, la APK envía "user_id" (y "role") en cada
+petición. Si ese usuario fue ELIMINADO o desactivado en la PC, la respuesta
+es {"ok": false, "session_revoked": true}: la APK debe cerrar sesión y
+borrar su historial local. Protocolo completo: docs/PROTOCOLO_APK.md.
 """
 from __future__ import annotations
 
@@ -25,6 +45,34 @@ import threading
 from typing import Any, Optional
 
 MAX_MESSAGE = 64 * 1024
+MAX_RESPONSE = 64 * 1024        # límite de respuesta de la APK 1.1 (con "\n")
+PROTOCOL_VERSION = 2
+
+# Acciones que NO exigen una sesión vigente: se usan antes del login o
+# responden ellas mismas sobre el estado del usuario (user_status,
+# reset_user_data validan su propio user_id).
+_SESSIONLESS = {"ping", "login", "waiters", "register_device",
+                "user_status", "reset_user_data"}
+
+# Comandas: con since_id=0 y exclude_delivered (foto completa de cocina) se
+# devuelven TODAS las activas; el modo incremental conserva su límite.
+INCREMENTAL_LIMIT = 80
+SNAPSHOT_LIMIT = 5000
+# Campos que se omiten (en este orden) si la respuesta pasa de 64 KiB.
+_COMANDA_OPTIONAL = ("items_text", "device", "customer_phone",
+                     "customer_points", "kitchen_user", "kitchen_id",
+                     "created_by_role", "created_by_id", "customer_id",
+                     "updated_at")
+_PRODUCT_OPTIONAL = ("image_id", "category_id")
+
+# Restablecer datos de usuario: bloqueo tras PIN de desarrollador erróneo.
+DEV_PIN_MAX_FAILS = 5
+DEV_PIN_LOCK_SECONDS = 60
+
+
+def response_size(payload: dict) -> int:
+    """Bytes exactos que ocupa la respuesta en la red (JSON + "\n")."""
+    return len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) + 1
 
 
 class ComandaServer:
@@ -33,13 +81,15 @@ class ComandaServer:
     def __init__(self, comanda_service: Any, catalog_service: Any,
                  bus: Any, settings: Any,
                  customer_service: Any = None,
-                 waiter_service: Any = None) -> None:
+                 waiter_service: Any = None,
+                 menu_sync: Any = None) -> None:
         self._service = comanda_service
         self._catalog = catalog_service
         self._bus = bus
         self._settings = settings
         self._customers = customer_service  # puntos de fidelidad (opcional)
         self._waiters = waiter_service      # meseros con PIN (opcional)
+        self._menu_sync = menu_sync         # menú versionado + miniaturas
         self._server: Optional[socket.socket] = None
         self._thread: Optional[threading.Thread] = None
         self._running = threading.Event()
@@ -49,6 +99,8 @@ class ComandaServer:
         self._devices: dict[str, dict] = {}
         # Hook opcional: la PC notifica en vivo cada comanda nueva
         self.on_new_comanda = None
+        # Intentos fallidos de PIN de desarrollador: ip → (fallos, hasta)
+        self._dev_pin_fails: dict[str, tuple[int, float]] = {}
 
     # ------------------------------------------------------------------
     # Ciclo de vida
@@ -158,6 +210,14 @@ class ComandaServer:
                 raise ValueError("Mensaje demasiado grande")
             request = json.loads(line.decode("utf-8", errors="replace"))
             response = self.handle(request, source=str(addr[0]))
+            if response_size(response) > MAX_RESPONSE:
+                try:
+                    from app.application import log  # noqa: PLC0415
+
+                    log.warning("Respuesta de «%s» supera 64 KiB (%s bytes).",
+                                request.get("action"), response_size(response))
+                except Exception:
+                    pass
             client.sendall(
                 (json.dumps(response, ensure_ascii=False) + "\n").encode("utf-8"))
         except (ValueError, json.JSONDecodeError) as exc:
@@ -185,7 +245,7 @@ class ComandaServer:
     # ------------------------------------------------------------------
 
     def devices(self) -> list[dict]:
-        """Dispositivos APK vistos en los últimos 10 minutos."""
+        """Dispositivos APK vistos en los últimos 2 minutos (refresco 120 s)."""
         import time
 
         now = time.time()
@@ -194,7 +254,7 @@ class ComandaServer:
                 {"ip": ip, "role": d["role"], "name": d["name"],
                  "last_seen": d["last_seen"]}
                 for ip, d in self._devices.items()
-                if now - d["last_seen"] < 600
+                if now - d["last_seen"] < 120
             ]
         rows.sort(key=lambda d: d["name"])
         return rows
@@ -205,12 +265,224 @@ class ComandaServer:
         if not source:
             return
         with self._lock:
-            known = self._devices.get(source, {})
-            self._devices[source] = {
-                "role": role or known.get("role", ""),
-                "name": name or known.get("name", ""),
-                "last_seen": time.time(),
-            }
+            # Actualiza EN SITIO: conserva lo guardado al iniciar sesión
+            # (waiter, user_id). Antes se reconstruía el dict y se perdían.
+            known = self._devices.setdefault(source, {})
+            known["role"] = role or known.get("role", "")
+            known["name"] = name or known.get("name", "")
+            known["last_seen"] = time.time()
+
+    @property
+    def menu_sync(self):
+        """Sincronizador del menú (se crea al primer uso)."""
+        if self._menu_sync is None:
+            from app.core.network.menu_sync import MenuSync  # noqa: PLC0415
+
+            self._menu_sync = MenuSync(self._catalog.db)
+        return self._menu_sync
+
+    def _menu_version(self) -> str:
+        try:
+            return self.menu_sync.menu_version()
+        except Exception:
+            return ""
+
+    def _session_revoked(self, request: dict) -> Optional[str]:
+        """Motivo si el `user_id` de la petición ya no existe/está inactivo."""
+        if self._waiters is None:
+            return None
+        try:
+            user_id = int(request.get("user_id") or 0)
+        except (TypeError, ValueError):
+            return None
+        if user_id <= 0:
+            return None
+        row = self._waiters.db.one(
+            "SELECT active FROM waiters WHERE id = ?", (user_id,))
+        if row is None:
+            return "Tu usuario fue eliminado en la PC."
+        if not int(row["active"] or 0):
+            return "Tu usuario fue desactivado en la PC."
+        return None
+
+    # ------------------------------------------------------------------
+    # Límite de 64 KiB por respuesta (APK 1.1)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _fit_comandas(response: dict) -> dict:
+        """Compacta la lista de comandas para que quepa en 64 KiB.
+
+        Nunca recorta la lista (cocina retiraría comandas reales): si ni
+        quitando campos redundantes cabe, responde ok:false.
+        """
+        if response_size(response) <= MAX_RESPONSE:
+            return response
+        for key in _COMANDA_OPTIONAL:
+            for comanda in response["comandas"]:
+                comanda.pop(key, None)
+            response["compact"] = True
+            if response_size(response) <= MAX_RESPONSE:
+                return response
+        return {"ok": False,
+                "message": "Hay demasiadas comandas activas para una sola "
+                           "respuesta (límite 64 KiB). Entrega o cancela "
+                           "comandas en la PC."}
+
+    @staticmethod
+    def _fit_menu(response: dict) -> dict:
+        """Compacta el menú para que quepa en 64 KiB sin perder productos."""
+        if response_size(response) <= MAX_RESPONSE:
+            return response
+        response.pop("categories", None)
+        for key in _PRODUCT_OPTIONAL:
+            if response_size(response) <= MAX_RESPONSE:
+                break
+            for product in response["products"]:
+                product.pop(key, None)
+        if response_size(response) <= MAX_RESPONSE:
+            response["compact"] = True
+            return response
+        return {"ok": False,
+                "message": "El menú es demasiado grande para enviarlo a la "
+                           "APK (límite 64 KiB). Oculta productos que no "
+                           "uses o acorta sus nombres."}
+
+    # ------------------------------------------------------------------
+    # Usuarios (APK 1.1): estado, propietario y restablecimiento
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _int(value: Any) -> Optional[int]:
+        try:
+            if isinstance(value, bool):
+                return None
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _comanda_creator(self, request: dict, source: str,
+                         waiter_id: int,
+                         waiter_name: str = "") -> tuple[int, str]:
+        """Usuario AUTENTICADO que crea la comanda (propietario).
+
+        Prioridad: `user_id` de la sesión de la APK → mesero identificado
+        en la propia comanda (waiter_id válido o nombre + PIN) → usuario que
+        inició sesión desde este dispositivo, SOLO si la comanda no nombra
+        a otro mesero. Texto libre sin coincidencia (o la PC) → sin
+        propietario.
+        """
+        if self._waiters is None:
+            return 0, ""
+        device = self._devices.get(source) or {}
+        role = str(request.get("role") or device.get("role") or "")
+        uid = self._int(request.get("user_id")) or 0
+        if uid > 0:
+            row = self._waiters.db.one(
+                "SELECT id, role FROM waiters WHERE id = ? AND active = 1",
+                (uid,))
+            if row is not None and (not role or row["role"] == role):
+                return int(row["id"]), str(row["role"] or "")
+        candidates = [waiter_id]
+        from app.core.services.waiter_service import norm_name  # noqa: PLC0415
+
+        if not waiter_id and (not waiter_name or norm_name(waiter_name)
+                              == norm_name(str(device.get("name") or ""))):
+            candidates.append(self._int(device.get("user_id")) or 0)
+        for candidate in candidates:
+            if candidate and candidate > 0:
+                row = self._waiters.db.one(
+                    "SELECT id, role FROM waiters WHERE id = ? AND active = 1",
+                    (int(candidate),))
+                if row is not None:
+                    return int(row["id"]), str(row["role"] or "")
+        return 0, ""
+
+    def _user_status(self, request: dict) -> dict:
+        """¿El usuario (id + rol) sigue registrado en la PC?
+
+        Solo `registered: false` explícito significa «eliminado». El usuario
+        genérico del modo libre (id 0) está registrado mientras la PC no
+        tenga personal dado de alta.
+        """
+        role = str(request.get("role") or "").strip()
+        user_id = self._int(request.get("user_id"))
+        if user_id is None or user_id < 0:
+            return {"ok": False, "message": "user_id inválido."}
+        if role not in ("mesero", "cocina"):
+            return {"ok": False,
+                    "message": "Rol inválido (usa «mesero» o «cocina»)."}
+        if self._waiters is None:
+            registered, active = True, True
+        elif user_id == 0:
+            registered = not self._waiters.list_waiters(only_active=True)
+            active = registered
+        else:
+            found = self._waiters.get_registered(user_id, role)
+            registered = found is not None
+            active = bool(found and int(found.get("active") or 0))
+        return {"ok": True, "user_id": user_id, "role": role,
+                "registered": bool(registered), "active": bool(active)}
+
+    def _dev_pin_locked(self, source: str) -> float:
+        import time
+
+        fails, until = self._dev_pin_fails.get(source, (0, 0.0))
+        return max(until - time.time(), 0.0)
+
+    def _dev_pin_failed(self, source: str) -> None:
+        import time
+
+        with self._lock:
+            fails, _ = self._dev_pin_fails.get(source, (0, 0.0))
+            fails += 1
+            until = (time.time() + DEV_PIN_LOCK_SECONDS
+                     if fails >= DEV_PIN_MAX_FAILS else 0.0)
+            self._dev_pin_fails[source] = (
+                0 if until else fails, until)
+
+    def _reset_user_data(self, request: dict, source: str) -> dict:
+        """Borra SOLO los datos propios del usuario (la cuenta se conserva).
+
+        Validación: token (ya hecha), PIN de desarrollador, user_id ≠ 0 y
+        par (id, rol) registrado. Idempotente: reintentar tras perder la
+        respuesta vuelve a responder ok sin tocar datos de otros.
+        """
+        if self._waiters is None:
+            return {"ok": False, "message": "Personal no disponible en la PC."}
+        user_id = self._int(request.get("user_id"))
+        role = str(request.get("role") or "").strip()
+        if user_id is None or user_id < 0:
+            return {"ok": False, "message": "user_id inválido."}
+        if user_id == 0:
+            return {"ok": False,
+                    "message": "El usuario genérico del modo libre "
+                               "(user_id 0) no se puede restablecer."}
+        if role not in ("mesero", "cocina"):
+            return {"ok": False,
+                    "message": "Rol inválido (usa «mesero» o «cocina»)."}
+        wait = self._dev_pin_locked(source)
+        if wait > 0:
+            return {"ok": False,
+                    "message": f"Demasiados intentos con PIN incorrecto. "
+                               f"Espera {int(wait) + 1} s."}
+        from app.core.licensing import MASTER_HASH  # noqa: PLC0415
+        from app.core.security import verify_password  # noqa: PLC0415
+
+        pin = str(request.get("developer_pin") or "")
+        if not pin or not verify_password(pin, MASTER_HASH):
+            self._dev_pin_failed(source)
+            return {"ok": False, "message": "PIN de desarrollador incorrecto."}
+        with self._lock:
+            self._dev_pin_fails.pop(source, None)
+        try:
+            result = self._waiters.reset_user_data(user_id, role)
+        except Exception as exc:  # WaiterError u error de BD (rollback)
+            return {"ok": False, "message": str(exc)}
+        # Respuesta SOLO tras confirmar la transacción.
+        return {"ok": True, "deleted": True, "user_id": user_id,
+                "role": role, "deleted_count": int(result["deleted_count"]),
+                "message": "Datos eliminados correctamente."}
 
     def handle(self, request: dict, source: str = "") -> dict:
         """Procesa una petición del protocolo (útil también para tests).
@@ -225,6 +497,14 @@ class ComandaServer:
             return {"ok": False, "message": "PIN incorrecto."}
         self._remember_device(source, str(request.get("role") or ""),
                               str(request.get("device_name") or ""))
+
+        if action not in _SESSIONLESS:
+            reason = self._session_revoked(request)
+            if reason:
+                with self._lock:
+                    self._devices.pop(source, None)
+                return {"ok": False, "session_revoked": True,
+                        "message": reason + " Inicia sesión de nuevo."}
 
         if action == "register_device":
             # La APK se presenta al abrir (rol: mesero | cocina). El mesero
@@ -278,6 +558,8 @@ class ComandaServer:
                 return {"ok": True, "user": {"id": 0, "name": user_name,
                                              "role": role},
                         "free_mode": True,
+                        "menu_version": self._menu_version(),
+                        "protocol": PROTOCOL_VERSION,
                         "message": "No hay personal registrado en la PC: "
                                    "acceso libre (modo compatibilidad)."}
             if not staff:
@@ -303,11 +585,14 @@ class ComandaServer:
                 device = self._devices.setdefault(source, {})
                 device["role"] = role
                 device["name"] = found["name"]
+                device["user_id"] = int(found["id"])
                 if role == "mesero":
                     device["waiter"] = found["name"]
             return {"ok": True,
                     "user": {"id": int(found["id"]), "name": found["name"],
                              "role": role},
+                    "menu_version": self._menu_version(),
+                    "protocol": PROTOCOL_VERSION,
                     "message": f"¡Bienvenido, {found['name']}!"}
 
         if action == "waiters" and self._waiters is not None:
@@ -325,20 +610,51 @@ class ComandaServer:
             from app.version import APP_VERSION  # noqa: PLC0415
 
             return {"ok": True, "app": "Restaurante Pro", "version": APP_VERSION,
-                    "role": str(request.get("role") or "")}
+                    "role": str(request.get("role") or ""),
+                    "protocol": PROTOCOL_VERSION,
+                    "menu_version": self._menu_version()}
 
         if action == "menu":
-            products = []
-            for row in self._catalog.list_products(search="", category_id=None,
-                                                   only_available=True):
-                products.append({
-                    "id": row["id"], "name": row["name"],
-                    "price": row["price"], "category": row.get("category_name", ""),
-                })
-            return {"ok": True, "products": products}
+            # Menú completo: productos (con image_id para las miniaturas),
+            # categorías y la huella `menu_version`.
+            menu = self.menu_sync.build_menu()
+            return self._fit_menu({"ok": True, **menu})
+
+        if action == "sync":
+            # La APK lo pide al abrir/iniciar sesión y cuando detecta otra
+            # `menu_version`: si no cambió, respuesta mínima.
+            menu = self.menu_sync.build_menu()
+            known = str(request.get("menu_version") or "")
+            if known and known == menu["menu_version"]:
+                return {"ok": True, "changed": False,
+                        "menu_version": menu["menu_version"]}
+            return self._fit_menu({"ok": True, "changed": True, **menu})
+
+        if action == "product_image":
+            # APK 1.1: miniatura JPEG ≤ 512 px, ≤ 56 000 caracteres base64.
+            return self.menu_sync.product_image_payload(
+                request.get("product_id"))
+
+        if action == "user_status":
+            return self._user_status(request)
+
+        if action == "reset_user_data":
+            return self._reset_user_data(request, source)
+
+        if action == "image":
+            return self.menu_sync.image_payload(
+                int(request.get("product_id") or 0), request.get("size"))
+
+        if action == "images":
+            return self.menu_sync.images_payload(
+                list(request.get("product_ids") or []), request.get("size"))
 
         if action == "categories":
-            rows = self._catalog.category_options()
+            # (Antes llamaba a category_options(), que solo existe en el
+            # controlador de QML: la acción respondía «Error interno».)
+            rows = [{"id": int(c["id"]), "name": str(c["name"]),
+                     "sort": int(c.get("sort") or 0)}
+                    for c in self._catalog.list_categories()]
             return {"ok": True, "categories": rows}
 
         if action == "new_comanda":
@@ -397,6 +713,8 @@ class ComandaServer:
                         self._customers.get_customer(customer_id)
                     except Exception:
                         customer_id = 0
+            creator_id, creator_role = self._comanda_creator(
+                request, source, waiter_id, waiter_name)
             payload = self._service.create_comanda(
                 items=list(request.get("items") or []),
                 waiter=waiter_name,
@@ -405,6 +723,8 @@ class ComandaServer:
                 device=source,
                 customer_id=customer_id,
                 waiter_id=waiter_id,
+                created_by_id=creator_id,
+                created_by_role=creator_role,
             )
             self.received_count += 1
             if self.on_new_comanda is not None:
@@ -429,23 +749,57 @@ class ComandaServer:
         if action == "customers" and self._customers is not None:
             rows = self._customers.list_customers(
                 search=str(request.get("search") or ""))
-            return {"ok": True, "customers": [
+            response = {"ok": True, "customers": [
                 {"id": r["id"], "name": r["name"], "phone": r["phone"],
                  "points": int(r["points"] or 0)} for r in rows]}
+            while (response_size(response) > MAX_RESPONSE
+                   and response["customers"]):
+                # Lista de búsqueda: se recorta y se avisa (no es un estado)
+                keep = max(len(response["customers"]) * 3 // 4, 0)
+                response["customers"] = response["customers"][:keep]
+                response["truncated"] = True
+            return response
 
         if action == "comandas":
             # Polling: APK cocina pide nuevas comandas con since_id y
             # exclude_delivered; mesero consulta sus comandas activas.
             status = str(request.get("status") or "") or None
+            try:
+                since_id = int(request.get("since_id") or 0)
+            except (TypeError, ValueError):
+                since_id = 0
+            exclude_delivered = bool(request.get("exclude_delivered"))
+            # Foto completa de cocina (since_id=0 + exclude_delivered): TODAS
+            # las activas con su estado actual, para que la APK retire las
+            # borradas y refleje cambios de otros dispositivos.
+            snapshot = since_id <= 0 and exclude_delivered
             comandas = self._service.list_comandas(
-                status=status, limit=80,
-                since_id=int(request.get("since_id") or 0),
-                exclude_delivered=bool(request.get("exclude_delivered")))
-            return {"ok": True, "comandas": comandas}
+                status=status,
+                limit=SNAPSHOT_LIMIT if snapshot else INCREMENTAL_LIMIT,
+                since_id=since_id,
+                exclude_delivered=exclude_delivered)
+            response = {"ok": True, "comandas": comandas,
+                        "menu_version": self._menu_version()}
+            if snapshot:
+                response["full"] = True
+                response["count"] = len(comandas)
+            return self._fit_comandas(response)
 
         if action == "set_status":
+            # Historial de COCINA: queda registrado quién la avanzó.
+            device = self._devices.get(source) or {}
+            role = str(request.get("role") or device.get("role") or "")
+            kitchen_id, kitchen_user = 0, ""
+            if role == "cocina":
+                try:
+                    kitchen_id = int(request.get("user_id") or 0)
+                except (TypeError, ValueError):
+                    kitchen_id = 0
+                kitchen_user = str(request.get("user")
+                                   or device.get("name") or "")
             payload = self._service.set_status(
-                int(request.get("id") or 0), str(request.get("status") or ""))
+                int(request.get("id") or 0), str(request.get("status") or ""),
+                kitchen_id=kitchen_id, kitchen_user=kitchen_user)
             return {"ok": True, "folio": payload["folio"],
                     "status": payload["status"],
                     "message": f"Comanda #{payload['folio']} → "

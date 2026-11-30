@@ -694,7 +694,7 @@ C.Page {
                     }
 
                     // ---------- dispositivos APK conectados ----------
-                    Text { text: "Dispositivos APK conectados (últimos 10 min)"
+                    Text { text: "Dispositivos APK conectados (últimos 2 min)"
                            font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
                     Text {
                         Layout.fillWidth: true
@@ -929,9 +929,14 @@ C.Page {
         property int targetId: 0
         function openFor(id, name, roleLabel) {
             targetId = id
+            var n = Waiters.history_count(id)
             message = "ELIMINAR a «" + name + "» (" + roleLabel
-                    + ")? Se borrará de la APK y no podrá iniciar sesión; "
-                    + "sus comandas pasadas conservan su nombre. ¿Continuar?"
+                    + ")? Se borrará de la APK y no podrá iniciar sesión. "
+                    + "También se eliminarán en automático las comandas que "
+                    + "creó desde la APK" + (n > 0 ? " (" + n + " comanda"
+                    + (n === 1 ? "" : "s") + ")" : " (no tiene)")
+                    + ". Las comandas de otros, las creadas en la PC y las "
+                    + "ventas cobradas no se tocan. ¿Continuar?"
             open()
         }
         onConfirmed: {

@@ -147,9 +147,15 @@ def build_context() -> None:
     customers = CustomerService(db, bus, settings)
     waiters = WaiterService(db, bus)
     sales = SalesService(db, bus, settings, customers=customers)
+    # Menú versionado + miniaturas para la APK (caché en data/thumbs)
+    from app.core.network.menu_sync import MenuSync
+    from app.core.paths import data_dir as _data_dir
+
+    menu_sync = MenuSync(db, thumbs_dir=lambda: _data_dir() / "thumbs")
     comanda_server = ComandaServer(comandas, catalog, bus, settings,
                                    customer_service=customers,
-                                   waiter_service=waiters)
+                                   waiter_service=waiters,
+                                   menu_sync=menu_sync)
 
     # Licencia local vinculada por HWID (inicio de sesión sin internet)
     licensing = LicensingService(LicenseStore(license_file()))

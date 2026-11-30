@@ -19,8 +19,9 @@ C.ApplicationWindow {
     color: T.bg
 
     // ---------- página activa ----------
-    property int currentPage: 0            // 0 POS, 1 Catálogo, 2 Almacén,
-                                           // 3 Compras, 4 Estadísticas, 5 Ajustes
+    property int currentPage: 0            // 0 Ventas, 1 Catálogo, 2 Clientes,
+                                           // 3 Almacén, 4 Compras, 5 Estadísticas,
+                                           // 6 Cocina, 7 Ajustes
     function go(page) { currentPage = page; }
 
     property string userName: "Gerente"
@@ -146,7 +147,7 @@ C.ApplicationWindow {
                 glyph: "🔔"
                 tip: Alerts.count > 0 ? Alerts.count + " alertas de almacén" : "Sin alertas"
                 glyphColor: T.topbarText
-                onClicked: window.go(2)
+                onClicked: window.go(3)
                 Rectangle {
                     visible: Alerts.count > 0
                     width: 16; height: 16; radius: 8
@@ -198,7 +199,7 @@ C.ApplicationWindow {
         C.MenuItem { text: "Imprimir ticket de prueba"; enabled: Security.unlocked
                      onTriggered: window.testPrint() }
         C.MenuItem { text: "Historial de respaldos"; enabled: Security.unlocked
-                     onTriggered: window.go(6) }
+                     onTriggered: window.go(7) }
     }
     C.Menu {
         id: userMenu
@@ -240,6 +241,7 @@ C.ApplicationWindow {
                     model: ListModel {
                         ListElement { glyph: "🛒"; label: "Ventas" }
                         ListElement { glyph: "🍽"; label: "Catálogo" }
+                        ListElement { glyph: "👥"; label: "Clientes" }
                         ListElement { glyph: "📦"; label: "Almacén" }
                         ListElement { glyph: "🧾"; label: "Compras" }
                         ListElement { glyph: "📊"; label: "Estadísticas" }
@@ -295,6 +297,7 @@ C.ApplicationWindow {
 
             PosPage { id: posPage }
             CatalogPage { id: catalogPage }
+            CustomersPage { id: customersPage }
             InventoryPage { id: inventoryPage }
             ShoppingPage { id: shoppingPage }
             StatsPage { id: statsPage }
@@ -355,7 +358,9 @@ C.ApplicationWindow {
     Shortcut { sequence: "F1"; onActivated: { window.go(0); searchField.forceActiveFocus() } }
     Shortcut { sequence: "F2"; onActivated: comandaDialog.open() }
     Shortcut { sequence: "F4"; onActivated: cashDialog.open() }
-    Shortcut { sequence: "Ctrl+P"; onActivated: settingsPage.openHiddenMenu() }
+    // Ctrl+P → menú de mantenimiento: pide la clave maestra (modo edición)
+    // y, al desbloquear, abre el menú oculto (cambiar clave / restablecer TODO)
+    Shortcut { sequence: "Ctrl+P"; onActivated: window.requireUnlock("openHiddenMenu") }
     // Atajo OCULTO del desarrollador — Ctrl+M — solo con sesión maestra
     Shortcut {
         sequence: "Ctrl+M"
@@ -371,4 +376,14 @@ C.ApplicationWindow {
     Shortcut { sequence: "Ctrl+5"; onActivated: window.go(4) }
     Shortcut { sequence: "Ctrl+6"; onActivated: window.go(5) }
     Shortcut { sequence: "Ctrl+7"; onActivated: window.go(6) }
+    Shortcut { sequence: "Ctrl+8"; onActivated: window.go(7) }
+
+    // Tras desbloquear con la clave maestra (Ctrl+P) se abre el menú oculto
+    Connections {
+        target: window
+        function onUnlockCompleted(action) {
+            if (action === "openHiddenMenu")
+                settingsPage.openHiddenMenu()
+        }
+    }
 }
