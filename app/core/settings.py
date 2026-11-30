@@ -44,6 +44,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "token": "",             # PIN opcional que debe enviar la APK
         "discovery": True,       # anunciar por mDNS (_restaurantpro._tcp)
         "discovery_name": "Caja",  # «Restaurant Pro - Caja» en la APK
+        "firewall_prompt": True,  # preguntar al iniciar si faltan reglas
     },
     "loyalty": {
         "enabled": False,        # puntos de fidelidad (Ajustes → Seguridad)

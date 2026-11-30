@@ -18,6 +18,10 @@ solo para la lógica de negocio, sobre **SQLite**.
   (monto o %) y propina opcional (con % sugerido configurable).
 - Tipo de pedido: **Mesa / Para llevar / A domicilio** (con cliente).
 - Métodos de pago: **efectivo, tarjeta, transferencia**, con cálculo de cambio.
+- **«Cobrar» abre la ventana de cobro y comanda**: con los productos del
+  ticket se elige cliente (registrado o nuevo, alta automática), mesa,
+  mesero y nota; al confirmar se cobra y la comanda («Pagada · venta #…»)
+  llega a Cocina. Lo que ya se envió con «Comanda (F2)» no se repite.
 - **Apertura y cierre de caja (corte)**: fondo inicial, ventas por método de
   pago, efectivo esperado y diferencia.
 - Ticket impreso al cobrar y **reimpresión de tickets anteriores**.
@@ -177,6 +181,10 @@ solo para la lógica de negocio, sobre **SQLite**.
   Firewall (UDP 5353 + TCP 5510), varias PCs y pruebas:
   [`docs/DESCUBRIMIENTO_MDNS.md`](docs/DESCUBRIMIENTO_MDNS.md). Buscar desde
   otra PC: `python scripts/buscar_pc.py 10 --ping`.
+- **Firewall de Windows asistido**: al iniciar, si el firewall bloquearía a la
+  APK, el programa pregunta y (con el aviso de administrador de Windows)
+  crea las reglas solo para este programa y redes privadas. También en
+  Configuración → Cocina / Red → «Configurar firewall…».
 - Protocolo exacto: [`docs/PROTOCOLO_APK.md`](docs/PROTOCOLO_APK.md) ·
   riesgos y propuestas de seguridad:
   [`docs/SEGURIDAD_APK.md`](docs/SEGURIDAD_APK.md). Para probar desde

@@ -41,6 +41,19 @@ C.Page {
     readonly property real taxValue: Math.round((subtotal - discountValue) * taxRate) / 100
     readonly property real totalValue: Math.max(0, subtotal - discountValue) + taxValue + tipValue
 
+    // «Cobrar»: abre la ventana de cobro + comanda. Con la caja cerrada
+    // se avisa y se abre «Abrir caja» (antes el botón quedaba inactivo).
+    function openCharge() {
+        if (Pos.cart.count === 0) return
+        if (!Pos.hasCashSession) {
+            Bridge.notify("Caja cerrada", "Abre la caja para poder cobrar.", "warning")
+            cashDialog.open()
+            return
+        }
+        chargeDialog.openDialog(totalLabel.text, page.discountValue,
+                                page.tipValue, page.payMethod)
+    }
+
     function methodIcon(v) {
         return v === "tarjeta" ? "credit-card" : v === "transferencia" ? "landmark" : "banknote"
     }
@@ -527,9 +540,8 @@ C.Page {
                         size: "large"
                         iconName: page.methodIcon(page.payMethod)
                         text: "Cobrar " + Bridge.money(page.totalValue)
-                        enabled: Pos.cart.count > 0 && Pos.hasCashSession
-                        onClicked: chargeDialog.openDialog(totalLabel.text, page.discountValue,
-                                                           page.tipValue, page.payMethod)
+                        enabled: Pos.cart.count > 0
+                        onClicked: page.openCharge()
                     }
                     RowLayout {
                         Layout.fillWidth: true

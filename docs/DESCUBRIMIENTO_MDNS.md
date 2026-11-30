@@ -86,32 +86,56 @@ Para desactivarlo: interruptor en Configuración, o variable de entorno
 
 ## 5. Firewall de Windows
 
-El programa **no crea ni modifica reglas de firewall** por su cuenta. Se
-necesita permitir en el perfil de red **Privada**:
+Se necesita permitir, en redes **Privadas**:
 
 | Tráfico | Para qué |
 |---------|----------|
-| **UDP 5353** entrante/saliente, multicast **224.0.0.251** | mDNS (anuncio y respuestas) |
-| **TCP 5510** entrante (o el puerto configurado) | Comandas de la APK (ya era necesario) |
+| **UDP 5353** entrante, multicast **224.0.0.251** | mDNS (anuncio y respuestas) |
+| **TCP 5510** entrante (o el puerto configurado) | Comandas de la APK |
 
-La forma más simple: la primera vez que se abre `RestaurantePro.exe`, Windows
-pregunta «¿Permitir acceso?» → marcar **Redes privadas** → Permitir. Eso
-autoriza al programa completo (TCP y UDP).
+### Configuración asistida (con permiso del usuario)
 
-Si se rechazó por error, un administrador puede crear las reglas
-manualmente (PowerShell como administrador, **solo si el dueño del equipo lo
-aprueba**):
+El programa **nunca cambia el firewall en silencio**:
+
+1. ~4 s después de abrir (solo Windows, con el servidor de comandas activo)
+   revisa las reglas **sin permisos de administrador**. Si falta algo,
+   muestra la ventana **«Permitir la conexión de la APK»** con lo que hará.
+2. Solo si pulsas **Permitir**, Windows muestra su aviso de administrador
+   (UAC). Si lo rechazas, no se cambia nada.
+3. Se crean, en el grupo «Restaurant Pro», limitadas a **este programa** y a
+   los perfiles **Privado y Dominio** (nunca Público):
+   - «Restaurant Pro - comandas (TCP <puerto>)»
+   - «Restaurant Pro - deteccion mDNS (UDP 5353)»
+4. Si Windows guardó reglas de **bloqueo** para este programa (por pulsar
+   «Cancelar» en su aviso la primera vez), se **desactivan** (no se borran),
+   porque un bloqueo gana a cualquier permiso.
+5. Si la red de la PC está como **Pública**, la ventana ofrece (casilla)
+   marcarla como **Privada**; sin esa casilla no se toca.
+6. Volver a aplicar reemplaza solo las reglas del grupo «Restaurant Pro»
+   (no se duplican; no se tocan reglas de otros programas).
+
+Opciones en **Configuración → Cocina / Red**: estado del firewall, botón
+**Revisar**, botón **Configurar firewall…** y la casilla **«Preguntar al
+iniciar»** (también «No volver a preguntar» en la ventana). Al cambiar el
+puerto se revisa de nuevo, porque la regla TCP depende del puerto. Si la
+carpeta del programa se mueve, la regla deja de coincidir con el .exe y se
+vuelve a ofrecer.
+
+Código: `app/core/network/firewall.py`. Pruebas: `tests/test_firewall.py`
+(lógica) y `scripts/prueba_firewall_windows.py` (firewall real de Windows,
+se ejecuta en CI con el EXE compilado y limpia todo al final).
+
+### Manual (alternativa)
+
+PowerShell como administrador, **solo si el dueño del equipo lo aprueba**:
 
 ```powershell
-New-NetFirewallRule -DisplayName "Restaurant Pro - comandas (TCP)" -Direction Inbound -Protocol TCP -LocalPort 5510 -Profile Private -Action Allow
-New-NetFirewallRule -DisplayName "Restaurant Pro - mDNS (UDP 5353)" -Direction Inbound -Protocol UDP -LocalPort 5353 -Profile Private -Action Allow
+New-NetFirewallRule -DisplayName "Restaurant Pro - comandas (TCP 5510)" -Group "Restaurant Pro" -Direction Inbound -Protocol TCP -LocalPort 5510 -Profile Private,Domain -Action Allow
+New-NetFirewallRule -DisplayName "Restaurant Pro - deteccion mDNS (UDP 5353)" -Group "Restaurant Pro" -Direction Inbound -Protocol UDP -LocalPort 5353 -Profile Private,Domain -Action Allow
 ```
 
-Comprueba también que la red WiFi/Ethernet esté marcada como **Privada**
-(Configuración de Windows → Red e Internet → propiedades de la red). En redes
-**Públicas** Windows bloquea el multicast aunque la app tenga permiso. Un
-antivirus con firewall propio (ESET, Kaspersky, Norton…) puede requerir su
-propia excepción.
+Un antivirus con firewall propio (ESET, Kaspersky, Norton…) puede requerir
+su propia excepción: eso el programa no lo puede configurar.
 
 ## 6. Cómo probar (PC + APK en la misma red)
 
@@ -200,10 +224,18 @@ los equipos no se ven entre sí. En ese caso:
   resolver puerto/TXT/IP/host, segunda PC con nombre repetido → «(2)», y
   despedida al cerrar.
 
+- Firewall (lógica): estado, puerto cambiado, .exe movido, reglas de
+  bloqueo, red Pública, script sin perfil Público, comillas en rutas, UAC
+  cancelado, error del script, aviso al iniciar solo cuando falta algo,
+  «No volver a preguntar».
+- Firewall REAL de Windows en CI (runner con administrador): ver
+  `scripts/prueba_firewall_windows.py`.
+
 **Pendiente (requiere hardware real):**
 
 - APK real en un teléfono Android encontrando la PC.
-- EXE en Windows con red WiFi/Ethernet real, firewall de Windows y antivirus.
+- EXE en Windows con red WiFi/Ethernet real y antivirus; el aviso UAC
+  interactivo (en CI no hay escritorio para aceptarlo).
 - Varias PCs Windows reales en la misma red.
 - Cambio de WiFi/cable en Windows real.
 - Routers con aislamiento de clientes / filtrado de multicast.

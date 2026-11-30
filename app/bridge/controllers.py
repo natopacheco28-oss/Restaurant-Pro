@@ -6,6 +6,7 @@ Properties y Signals para la interfaz QML.
 """
 from __future__ import annotations
 
+import os
 from datetime import date, timedelta
 from typing import Any, Optional
 
@@ -409,6 +410,8 @@ class PosController(_Base):
             "unit_price": round(float(price), 2),
             "quantity": float(quantity),
             "note": note.strip(),
+            # La comanda F2 ya se envió a cocina: al cobrar no se reenvía
+            "kitchen_sent": True,
         })
         self._refresh_cart()
         return _ok(message=f"{name} agregado al ticket")
@@ -467,7 +470,8 @@ class PosController(_Base):
 
         def run():
             result = self.ctx.sales.checkout(
-                items=[dict(i) for i in self._cart_data],
+                items=[{k: v for k, v in i.items() if k != "kitchen_sent"}
+                       for i in self._cart_data],
                 order_type=self._order_type,
                 payment_method=method,
                 discount=discount,
@@ -501,11 +505,74 @@ class PosController(_Base):
         if payload.get("ok"):
             message = (f"Venta #{int(payload['folio']):06d} cobrada — "
                        f"cambio {self.money(payload.get('change', 0))}")
+            payload.setdefault("message", message)
             self.saleCompleted.emit(
                 int(payload.get("folio", 0)), float(payload.get("change", 0)),
                 message)
             if do_print:
                 self._print_sale(payload.get("sale_id"))
+        return payload
+
+    @Property(int, notify=cartChanged)
+    def pendingKitchenCount(self) -> int:
+        """Partidas del ticket que aún NO se han enviado a cocina."""
+        return sum(1 for i in self._cart_data if not i.get("kitchen_sent"))
+
+    @Slot("QVariantMap", result="QVariantMap")
+    def checkout_with_comanda(self, args: dict) -> dict:
+        """Ventana «Cobrar»: cobra el ticket y crea la comanda para cocina.
+
+        Orden: primero el cobro (si falla, no se envía nada a cocina) y
+        después la comanda con las partidas que aún no estaban en cocina
+        (las agregadas con «Comanda (F2)» ya se enviaron). La comanda lleva
+        el cliente de la venta, mesero, mesa, tipo de pedido y nota, y se
+        marca «Pagada · venta #folio» para que cocina/caja lo sepan.
+        Si cocina falla, la venta queda cobrada y se avisa.
+        """
+        send = bool(args.get("send_kitchen", True))
+        table = str(args.get("table") or "").strip()
+        waiter = str(args.get("waiter") or "").strip()
+        kitchen_note = str(args.get("kitchen_note") or args.get("note") or "").strip()
+        try:
+            waiter_id = int(args.get("waiter_id") or 0)
+        except (TypeError, ValueError):
+            waiter_id = 0
+        order_type = self._order_type
+        pending = [dict(i) for i in self._cart_data if not i.get("kitchen_sent")]
+
+        payload = self.checkout(args)
+        payload["comanda_folio"] = 0
+        if not payload.get("ok") or not send or not pending:
+            return payload
+        comandas = getattr(self.ctx, "comandas", None)
+        if comandas is None:
+            payload["comanda_error"] = "Cocina no disponible."
+            return payload
+        try:
+            sale = self.ctx.sales.get_sale(int(payload["sale_id"]))
+            customer_id = int((sale or {}).get("customer_id") or 0)
+            parts = [f"Pagada · venta #{int(payload['folio']):06d}"]
+            if order_type != "mesa":
+                parts.append(ORDER_TYPES.get(order_type, order_type))
+            if kitchen_note:
+                parts.append(kitchen_note)
+            created = comandas.create_comanda(
+                items=[{"product_id": i.get("product_id") or 0,
+                        "name": str(i.get("name") or ""),
+                        "qty": float(i.get("quantity") or 1),
+                        "note": str(i.get("note") or "")} for i in pending],
+                waiter=waiter,
+                table_name=table if order_type == "mesa" else "",
+                note=" · ".join(parts),
+                device="PC",
+                customer_id=customer_id,
+                waiter_id=waiter_id,
+            )
+            payload["comanda_folio"] = int(created["folio"])
+            payload["message"] = (f"{payload.get('message') or 'Venta cobrada'} · "
+                                  f"comanda #{created['folio']} enviada a cocina")
+        except Exception as exc:  # noqa: BLE001 — la venta ya quedó cobrada
+            payload["comanda_error"] = str(exc) or "Cocina no disponible."
         return payload
 
     def _print_sale(self, sale_id) -> None:
@@ -1467,6 +1534,11 @@ class ComandaController(_Base):
 
     dataChanged = Signal()
     networkCfgChanged = Signal()
+    # Firewall de Windows (consulta/aplicación en segundo plano)
+    firewallChanged = Signal()
+    firewallPrompt = Signal("QVariantMap")     # al iniciar: pedir permiso
+    firewallApplied = Signal("QVariantMap")    # resultado de aplicar
+    _fwResult = Signal("QVariantMap", str)     # hilo → hilo de la interfaz
 
     def __init__(self, ctx, parent=None):
         super().__init__(ctx, parent)
@@ -1485,6 +1557,10 @@ class ComandaController(_Base):
         server = getattr(ctx, "comanda_server", None)
         if server is not None:
             server.on_new_comanda = self._announce_new_comanda
+        self._firewall: dict = {"supported": False, "checked": False, "ok": True,
+                                "busy": False, "message": ""}
+        self._fw_busy = False
+        self._fwResult.connect(self._on_fw_result)
         self.refresh()
 
     def _announce_new_comanda(self, info: dict) -> None:
@@ -1703,6 +1779,85 @@ class ComandaController(_Base):
             return {"state": "unavailable", "message": "Sin detección automática.",
                     "name": "", "port": 0, "addresses": []}
         return server.discovery_status()
+
+    # ---------------- Firewall de Windows ----------------
+    # Nunca se cambia en silencio: el usuario lo pide (botón o aviso al
+    # iniciar) y Windows muestra su aviso de administrador (UAC).
+    def _fw_target(self) -> tuple[int, str]:
+        cfg = self._network_cfg()
+        ip = str(cfg.get("ip") or "")
+        return int(cfg.get("port") or 5510), ("" if ip.startswith("127.") else ip)
+
+    def _get_firewall(self) -> dict:
+        from app.core.network import firewall as fw
+
+        data = dict(self._firewall, busy=self._fw_busy,
+                    supported=fw.is_windows() or bool(self._firewall.get("supported")),
+                    prompt=bool(self.ctx.settings.get("comandas.firewall_prompt", True)))
+        return data
+
+    firewall = Property("QVariantMap", _get_firewall, notify=firewallChanged)
+
+    def _on_fw_result(self, result: dict, kind: str) -> None:
+        self._fw_busy = False
+        if kind == "apply":
+            self.firewallApplied.emit(dict(result))
+            self.firewallChanged.emit()
+            self.check_firewall()               # confirmar el estado real
+            return
+        self._firewall = dict(result)
+        self.firewallChanged.emit()
+        if kind == "startup" and result.get("checked") and not result.get("ok"):
+            self.firewallPrompt.emit(dict(result))
+
+    def _fw_start(self, fn, kind: str) -> bool:
+        from app.core.network import firewall as fw
+
+        if self._fw_busy:
+            return False
+        self._fw_busy = True
+        self.firewallChanged.emit()
+        fw.run_async(fn, lambda result: self._fwResult.emit(dict(result), kind))
+        return True
+
+    @Slot()
+    def check_firewall(self) -> None:
+        """Consulta (sin administrador) si las reglas están bien."""
+        from app.core.network import firewall as fw
+
+        port, ip = self._fw_target()
+        self._fw_start(lambda: fw.check_status(port, ip), "check")
+
+    @Slot()
+    def startup_firewall_check(self) -> None:
+        """Al iniciar (solo Windows): si faltan reglas, pedir permiso."""
+        from app.core.network import firewall as fw
+
+        server = getattr(self.ctx, "comanda_server", None)
+        if (not fw.is_windows() or server is None or not server.is_running()
+                or not self.ctx.settings.get("comandas.firewall_prompt", True)
+                or os.environ.get("RESTPRO_SMOKE")):
+            return
+        port, ip = self._fw_target()
+        self._fw_start(lambda: fw.check_status(port, ip), "startup")
+
+    @Slot(bool, result="QVariantMap")
+    def apply_firewall(self, make_private: bool = False) -> dict:
+        """Crea las reglas (Windows pedirá permiso de administrador)."""
+        from app.core.network import firewall as fw
+
+        if not fw.is_windows():
+            return _fail("El firewall solo se configura en Windows.")
+        port, ip = self._fw_target()
+        if not self._fw_start(lambda: fw.apply_rules(port, ip, bool(make_private)),
+                              "apply"):
+            return _fail("Ya se está configurando el firewall.")
+        return _ok(message="Acepta el aviso de Windows para continuar…")
+
+    @Slot(bool)
+    def set_firewall_prompt(self, enabled: bool) -> None:
+        self.ctx.settings.set("comandas.firewall_prompt", bool(enabled))
+        self.firewallChanged.emit()
 
     @Slot(result="QVariantMap")
     def discovery_status(self) -> dict:

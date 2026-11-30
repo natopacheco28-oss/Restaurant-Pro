@@ -13,7 +13,7 @@ ScrollPage {
 
     readonly property var topics: [
         { icon: "shopping-cart", key: "pos", title: "Vender en el punto de venta",
-          text: "Abre la caja con F4 indicando el fondo inicial. Toca un producto para agregarlo al ticket, ajusta cantidades con + y −, aplica descuento o propina y pulsa «Cobrar». Elige el método de pago y, en efectivo, el cambio se calcula solo. Al final del turno haz el corte de caja con F4." },
+          text: "Abre la caja con F4 indicando el fondo inicial. Toca un producto para agregarlo al ticket, ajusta cantidades con + y −, aplica descuento o propina y pulsa «Cobrar»: se abre la ventana de cobro y comanda, donde eliges cliente, mesa, mesero y nota, el método de pago y, en efectivo, el cambio se calcula solo. Al confirmar se cobra y la comanda llega a Cocina. Al final del turno haz el corte de caja con F4." },
         { icon: "clipboard-list", key: "pedidos", title: "Comandas y cocina",
           text: "Las comandas llegan desde la APK de meseros o se crean en la PC con F2. En Pedidos avanza cada orden: Pendiente → En preparación → Lista → Entregada. Filtra por mesa para ver solo sus órdenes." },
         { icon: "armchair", key: "mesas", title: "Mesas",

@@ -666,6 +666,8 @@ C.Page {
                                     SettingsCtl.set("comandas.port",
                                                     parseInt(text || "5510"))
                                     Comandas.restart_server()
+                                    // la regla TCP depende del puerto: revisar de nuevo
+                                    if (Comandas.firewall.supported) Comandas.check_firewall()
                                 }
                             }
                             Text { text: "IP de este PC para la APK:"
@@ -800,6 +802,65 @@ C.Page {
                                              : discoveryBox.warn ? T.warningText : T.textSec
                                         wrapMode: Text.WordWrap
                                     }
+                                }
+                                // ---- Firewall de Windows (solo Windows) ----
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    visible: !!Comandas.firewall.supported
+                                    Layout.preferredHeight: 1
+                                    color: T.border
+                                }
+                                RowLayout {
+                                    objectName: "firewallRow"
+                                    // revisión inicial en segundo plano (solo Windows)
+                                    Component.onCompleted: if (Comandas.firewall.supported
+                                                               && !Comandas.firewall.checked
+                                                               && !Comandas.firewall.busy)
+                                                               Comandas.check_firewall()
+                                    Layout.fillWidth: true
+                                    visible: !!Comandas.firewall.supported
+                                    spacing: 8
+                                    Icon {
+                                        name: !Comandas.firewall.checked ? "shield"
+                                            : Comandas.firewall.ok ? "shield-check" : "shield-alert"
+                                        size: 16
+                                        color: !Comandas.firewall.checked ? T.textMuted
+                                             : Comandas.firewall.ok ? T.success : T.warning
+                                        Layout.alignment: Qt.AlignTop
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: Comandas.firewall.busy ? "Firewall de Windows: revisando…"
+                                              : Comandas.firewall.checked ? Comandas.firewall.message
+                                              : "Firewall de Windows: sin revisar."
+                                        font.pixelSize: 12
+                                        color: Comandas.firewall.checked && !Comandas.firewall.ok
+                                               ? T.warningText : T.textSec
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    AppButton {
+                                        variant: "secondary"
+                                        size: "small"
+                                        iconName: "refresh-cw"
+                                        text: "Revisar"
+                                        enabled: !Comandas.firewall.busy
+                                        onClicked: Comandas.check_firewall()
+                                    }
+                                    AppButton {
+                                        objectName: "firewallConfigure"
+                                        size: "small"
+                                        iconName: "shield-check"
+                                        text: "Configurar firewall…"
+                                        enabled: !Comandas.firewall.busy
+                                        onClicked: window.openFirewall(Comandas.firewall)
+                                    }
+                                }
+                                CheckBox {
+                                    visible: !!Comandas.firewall.supported
+                                    font.pixelSize: 12
+                                    checked: !!Comandas.firewall.prompt
+                                    text: "Preguntar al iniciar si el firewall bloquea la APK"
+                                    onToggled: Comandas.set_firewall_prompt(checked)
                                 }
                                 Text {
                                     Layout.fillWidth: true

@@ -407,6 +407,19 @@ C.ApplicationWindow {
     // Ventana OCULTA del desarrollador: cambia el usuario/clave del negocio
     // para ESTA PC. Solo se abre con la sesión del usuario maestro (nato).
     MasterCredentialsDialog { id: masterCredsDialog }
+    // Permiso para el Firewall de Windows (APK): al iniciar, si faltan reglas
+    FirewallDialog { id: firewallDialog }
+    function openFirewall(status) { firewallDialog.openWith(status || Comandas.firewall) }
+    Timer {
+        interval: 4000; running: true; repeat: false
+        onTriggered: if (typeof Comandas !== "undefined") Comandas.startup_firewall_check()
+    }
+    Connections {
+        target: typeof Comandas !== "undefined" ? Comandas : null
+        function onFirewallPrompt(status) {
+            if (!firewallDialog.visible) firewallDialog.openWith(status)
+        }
+    }
 
     // ==========================================================
     // Notificaciones emergentes (toasts)

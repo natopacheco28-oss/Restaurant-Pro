@@ -78,8 +78,11 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP "mdns-check.txt"
           $env:RESTPRO_SELFTEST_MDNS = $out
           $p = Start-Process -FilePath dist/RestaurantePro/RestaurantePro.exe -Wait -PassThru
-          if (Test-Path $out) { Get-Content $out } else { Write-Host "sin archivo de resultado" }
+          if (Test-Path $out) { Get-Content $out | ForEach-Object { Write-Host "::notice title=mDNS EXE::$_" } } else { Write-Host "::error title=mDNS EXE::sin archivo de resultado" }
           if ($p.ExitCode -ne 0) { throw "El EXE no pudo cargar zeroconf (codigo $($p.ExitCode))" }
+
+      - name: Probar reglas del Firewall de Windows (real, se limpian al final)
+        run: python scripts/prueba_firewall_windows.py dist/RestaurantePro/RestaurantePro.exe
 
       - name: Empaquetar carpeta portable en ZIP
         shell: powershell
