@@ -59,86 +59,60 @@ def _show_fatal(title: str, detail: str) -> None:
         pass
 
 
-def _selftest_mdns(out_path: str) -> int:
-    """Diagnóstico de empaquetado (CI): ¿el EXE trae zeroconf/ifaddr?
+def _selftest_red(out_path: str) -> int:
+    """Diagnóstico de empaquetado (CI): IP de la PC y servidor TCP en el EXE.
 
-    No abre ventanas ni toca datos ni la red: solo importa la biblioteca
-    (incluidos sus módulos compilados), arma un ServiceInfo como el real y
+    No abre ventanas ni toca datos: detecta la IP como el panel, abre el
+    servidor de comandas en un puerto de prueba, le hace un «ping» por TCP y
     escribe el resultado en `out_path`. Código 0 = correcto.
     """
     lines = []
     code = 0
     try:
-        import ifaddr  # noqa: F401
-        import zeroconf
-        from zeroconf import IPVersion, ServiceInfo, Zeroconf  # noqa: F401
-
-        from app.core.network import discovery
-
-        info = discovery._default_service_info(
-            5510, discovery.instance_name("Caja"), "restaurantpro-ci.local.",
-            ["192.168.1.50"])
-        lines.append(f"zeroconf {zeroconf.__version__} OK")
-        lines.append(f"servicio {info.name} puerto {info.port} TXT {info.properties}")
         from app.core.network import netinfo
 
         raw, source = netinfo.collect_raw()
-        real, discarded = netinfo.select(raw, netinfo.route_primary_ipv4())
-        lines.append(f"red: fuente {source}, {len(raw)} IPv4 leidas")
-        for a in real:
-            lines.append(f"  IP real {a.ip}/{a.prefix} {a.kind_label} ({a.adapter_alias}; "
-                         f"{a.description}) puerta={a.has_default_gateway} "
-                         f"metrica={a.route_metric}" + (" PRINCIPAL" if a.primary else ""))
-        for d in discarded:
-            lines.append(f"  descartado: {d['adapter']} {d['ip']} - {d['reason']}")
-        if not real:
-            lines.append("  Sin red local")
+        route = netinfo.route_ipv4()
+        found = netinfo.choose(raw, route)
+        lines.append(f"red: fuente {source}, {len(raw)} IPv4 leidas, ruta {route or '-'}")
+        for a in found:
+            lines.append(f"  IP {a.ip}/{a.prefix} {a.kind_label} ({a.adapter_alias}; "
+                         f"{a.description}) puerta={a.has_default_gateway}"
+                         + (" PRINCIPAL" if a.primary else "")
+                         + (f" aviso={a.warning}" if a.warning else ""))
+        if not found:
+            raise RuntimeError("no se encontró ninguna IPv4")
     except Exception as exc:  # noqa: BLE001
-        lines.append(f"ERROR: {type(exc).__name__}: {exc}")
+        lines.append(f"ERROR red: {type(exc).__name__}: {exc}")
         code = 3
-    # Detección por broadcast UDP dentro del EXE: respuesta real por socket
     try:
         import json as _json
         import socket as _socket
 
-        from app.core.network import broadcast, discovery
+        from app.core.network.comanda_server import ComandaServer
 
-        real_ips = discovery.local_ipv4_addresses()
-        resp = broadcast.BroadcastResponder(None, force_enabled=True, udp_port=0,
-                                            tcp_port=lambda: 5510,
-                                            name=lambda: "Restaurant Pro - CI",
-                                            # sin red real el responder calla:
-                                            # para esta prueba se usa una IP fija
-                                            addresses=lambda: real_ips or ["192.168.1.50"])
-        if not resp.start():
-            raise RuntimeError(resp.status().get("message"))
+        class _Settings(dict):
+            def get(self, k, d=None):
+                return super().get(k, d)
+
+            def set(self, k, v, save=True):
+                self[k] = v
+
+        server = ComandaServer(None, None, None,
+                               _Settings({"comandas.enabled": True, "comandas.port": 5519}))
+        if not server.start():
+            raise RuntimeError(server.start_error or "no arrancó")
         try:
-            targets = [("127.0.0.1", True)] + [
-                (ip, False) for ip in real_ips]
-            for ip, required in targets:
-                sock = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
-                sock.settimeout(3)
-                try:
-                    sock.sendto(b'{"action":"discover","app":"restaurant-pro"}',
-                                (ip, resp.udp_port))
-                    data, src = sock.recvfrom(4096)
-                    reply = _json.loads(data)
-                    lines.append(f"broadcast {ip}: respuesta de {src[0]} -> "
-                                 f"{reply.get('name')} ip={reply.get('ip')} "
-                                 f"puerto={reply.get('port')}")
-                    if reply.get("app") != "restaurant-pro":
-                        raise RuntimeError("respuesta inesperada")
-                except Exception as exc:  # noqa: BLE001
-                    lines.append(f"broadcast {ip}: sin respuesta ({exc})")
-                    if required:
-                        raise
-                finally:
-                    sock.close()
+            with _socket.create_connection(("127.0.0.1", server.port), timeout=3) as c:
+                c.sendall(b'{"action":"ping"}\n')
+                reply = _json.loads(c.makefile("rb").readline())
+            lines.append(f"servidor TCP {server.port}: ping -> {reply}")
+            if reply.get("ok") is not True or reply.get("protocol") != 2:
+                raise RuntimeError("respuesta inesperada")
         finally:
-            resp.stop()
-        lines.append("broadcast UDP OK")
+            server.stop()
     except Exception as exc:  # noqa: BLE001
-        lines.append(f"ERROR broadcast: {type(exc).__name__}: {exc}")
+        lines.append(f"ERROR servidor: {type(exc).__name__}: {exc}")
         code = code or 4
     try:
         Path(out_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -148,8 +122,8 @@ def _selftest_mdns(out_path: str) -> int:
 
 
 def main() -> int:
-    if os.environ.get("RESTPRO_SELFTEST_MDNS"):
-        return _selftest_mdns(os.environ["RESTPRO_SELFTEST_MDNS"])
+    if os.environ.get("RESTPRO_SELFTEST_RED"):
+        return _selftest_red(os.environ["RESTPRO_SELFTEST_RED"])
     # Política HiDPI antes de crear la aplicación
     from PySide6.QtCore import Qt, QTimer, QUrl, qInstallMessageHandler
     from PySide6.QtGui import QIcon
@@ -303,7 +277,7 @@ def main() -> int:
 
     app.aboutToQuit.connect(_backup_on_close)
 
-    # Retira el anuncio mDNS y detiene el servidor de comandas al cerrar
+    # Detiene el servidor de comandas al cerrar (libera el puerto)
     from app.application import shutdown_network  # noqa: E402
 
     app.aboutToQuit.connect(shutdown_network)

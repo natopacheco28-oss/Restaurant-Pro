@@ -72,10 +72,6 @@ DialogWindow {
                            text: ((dialog.st.port || 5510) >= 5510 && (dialog.st.port || 5510) <= 5515
                                   ? "TCP 5510–5515" : "TCP " + dialog.st.port) +
                                  " — comandas de los teléfonos" }
-                RuleLine { ok: !!dialog.st.mdns
-                           text: "UDP 5353 — detección automática (mDNS)" }
-                RuleLine { ok: !!dialog.st.broadcast
-                           text: "UDP 5510 — detección por broadcast" }
                 RuleLine {
                     visible: (dialog.st.blocks || 0) > 0
                     ok: false

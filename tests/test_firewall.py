@@ -1,4 +1,4 @@
-"""Firewall de Windows: reglas netsh para los teléfonos (programa, TCP 5510-5515, mDNS).
+"""Firewall de Windows: reglas netsh para los teléfonos (programa y TCP 5510-5515).
 
 Aquí se prueba la lógica con dobles (en Linux). La prueba REAL contra el
 firewall de Windows corre en CI: scripts/prueba_firewall_windows.py.
@@ -38,14 +38,14 @@ def _raw(tcp=True, mdns=True, port=5510, program=EXE, blocks=0, category="Privat
 class TestEvaluate:
     def test_all_good(self):
         st = fw.evaluate(_raw(), 5510, EXE)
-        assert st["ok"] is True and st["tcp"] and st["mdns"] and st["program"]
+        assert st["ok"] is True and st["tcp"] and st["program"]
         assert "listo" in st["message"]
         assert st["categoryLabel"] == "Privada" and st["public"] is False
 
     def test_missing_rules(self):
         st = fw.evaluate(_raw(tcp=False, mdns=False), 5510, EXE)
         assert st["ok"] is False
-        assert "TCP 5510" in st["message"] and "UDP 5353" in st["message"]
+        assert "TCP 5510" in st["message"] and "UDP" not in st["message"]
 
     @pytest.mark.parametrize("port", [5510, 5511, 5512, 5513, 5514, 5515])
     def test_fallback_ports_are_covered_by_the_range_rule(self, port):
@@ -63,7 +63,7 @@ class TestEvaluate:
         st = fw.evaluate(_raw(program=r"D:\viejo\RestaurantePro.exe"), 5510, EXE)
         assert st["program"] is False and st["ok"] is False
         # las reglas por puerto siguen valiendo (no dependen de la ruta)
-        assert st["tcp"] is True and st["mdns"] is True
+        assert st["tcp"] is True
 
     def test_path_case_insensitive_on_windows_style(self, monkeypatch):
         monkeypatch.setattr(fw.os.path, "normcase", lambda p: p.lower())
@@ -72,8 +72,8 @@ class TestEvaluate:
 
     def test_disabled_or_block_rule(self):
         raw = _raw()
-        raw["rules"][fw.RULE_MDNS]["enabled"] = "False"
-        assert fw.evaluate(raw, 5510, EXE)["mdns"] is False
+        raw["rules"][fw.RULE_PROGRAM]["enabled"] = "False"
+        assert fw.evaluate(raw, 5510, EXE)["program"] is False
         raw = _raw()
         raw["rules"][fw.RULE_TCP]["action"] = "Block"
         assert fw.evaluate(raw, 5510, EXE)["tcp"] is False
@@ -91,7 +91,7 @@ class TestEvaluate:
     def test_rules_must_cover_the_ACTIVE_profile(self):
         # reglas antiguas solo Privado/Dominio con la red en «Pública»
         st = fw.evaluate(_raw(profile="Domain, Private", category="Public"), 5510, EXE)
-        assert st["ok"] is False and st["tcp"] is False and st["mdns"] is False
+        assert st["ok"] is False and st["tcp"] is False and st["program"] is False
         # en red Privada sí sirven
         assert fw.evaluate(_raw(profile="Private", category="Private"), 5510, EXE)["ok"]
         # dominio: hace falta el perfil Dominio
@@ -102,10 +102,11 @@ class TestEvaluate:
         assert not fw.evaluate(_raw(profile="Private", category=""), 5510, EXE)["ok"]
         assert fw.evaluate(_raw(category=""), 5510, EXE)["ok"]
 
-    def test_missing_broadcast_rule(self):
-        st = fw.evaluate(_raw(bcast=False), 5510, EXE)
-        assert st["ok"] is False and st["broadcast"] is False
-        assert "UDP 5510" in st["message"]
+    def test_obsolete_discovery_rules_are_not_required(self):
+        st = fw.evaluate(_raw(mdns=False, bcast=False), 5510, EXE)
+        assert st["ok"] is True
+        assert "mdns" not in st and "broadcast" not in st
+        assert "5353" not in st["message"]
 
     def test_missing_program_rule(self):
         st = fw.evaluate(_raw(prog=False), 5510, EXE)
@@ -124,17 +125,13 @@ class TestNetshCommands:
             f'program="{EXE}" {common}',
             f'netsh advfirewall firewall add rule name="Restaurant Pro TCP" '
             f'protocol=TCP localport=5510-5515 {common}',
-            f'netsh advfirewall firewall add rule name="Restaurant Pro mDNS" '
-            f'protocol=UDP localport=5353 {common}',
-            f'netsh advfirewall firewall add rule name="Restaurant Pro broadcast" '
-            f'protocol=UDP localport=5510 {common}',
         ]
 
     def test_manual_port_adds_extra_rule(self):
         args = fw.netsh_add_args(EXE, 6000)
-        assert len(args) == 5
+        assert len(args) == 3
         assert "name=Restaurant Pro TCP 6000" in args[-1] and "localport=6000" in args[-1]
-        assert len(fw.netsh_add_args(EXE, 5513)) == 4          # cubierto por el rango
+        assert len(fw.netsh_add_args(EXE, 5513)) == 2          # cubierto por el rango
 
     def test_never_disables_the_firewall_or_opens_to_internet(self):
         everything = " ".join(" ".join(a) for a in fw.netsh_add_args(EXE, 6000))
@@ -143,6 +140,10 @@ class TestNetshCommands:
         script = fw.apply_script(6000, EXE, "r.txt")
         assert "allprofiles" not in script.lower() and "state off" not in script.lower()
         assert "Set-NetFirewallProfile" not in script
+
+    def test_no_udp_rules_anymore(self):
+        everything = " ".join(" ".join(a) for a in fw.netsh_add_args(EXE))
+        assert "protocol=UDP" not in everything and "5353" not in everything
 
     def test_delete_commands(self):
         names = [a[-1] for a in fw.netsh_delete_args(6000)]
@@ -162,9 +163,12 @@ class TestScripts:
         assert "& netsh 'advfirewall' 'firewall' 'add' 'rule' 'name=Restaurant Pro TCP' " \
                "'protocol=TCP' 'localport=5510-5515'" in script
         assert "'name=Restaurant Pro TCP 5599'" in script and "'localport=5599'" in script
-        assert "'localport=5353'" in script and "'name=Restaurant Pro broadcast'" in script
+        assert "'localport=5353'" not in script
+        # las reglas viejas de detección automática se borran
+        assert "'delete' 'rule' 'name=Restaurant Pro mDNS'" in script
+        assert "'delete' 'rule' 'name=Restaurant Pro broadcast'" in script
         assert f"'program={EXE}'" in script
-        assert script.count("'profile=private,public'") == 5
+        assert script.count("'profile=private,public'") == 3
         assert "$LASTEXITCODE" in script
         assert f"$exe = '{EXE}'" in script
         # reemplaza reglas de versiones anteriores (grupo / «Restaurant Pro - …»)
@@ -199,7 +203,7 @@ class TestScripts:
                      "Disable-NetFirewallRule", "Set-NetConnectionProfile", "netsh"):
             assert verb not in script
         assert "ConvertTo-Json" in script
-        assert "'Restaurant Pro TCP'" in script and "'Restaurant Pro mDNS'" in script
+        assert "'Restaurant Pro TCP'" in script and "'Restaurant Pro mDNS'" not in script
         assert "'Restaurant Pro TCP 6000'" in fw.status_script(6000)
 
 

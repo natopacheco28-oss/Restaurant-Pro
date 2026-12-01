@@ -15,12 +15,6 @@ import pytest
 # proceso (si el GC la recolecta antes, la finalización de Qt se rompe).
 _KEEP_APP: list = []
 
-# Las pruebas que arrancan el servidor de comandas no deben emitir anuncios
-# mDNS reales en la red del equipo de pruebas (las pruebas de detección usan
-# un zeroconf simulado y una prueba real opcional).
-os.environ.setdefault("RESTPRO_NO_MDNS", "1")
-
-
 @pytest.fixture(scope="session", autouse=True)
 def qapp():
     """QApplication de sesión (offscreen) para las señales Qt de los servicios."""

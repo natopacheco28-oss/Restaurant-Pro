@@ -398,11 +398,11 @@ class TestStaffRolesAndLogin:
     def test_lan_ips(self):
         from app.core.network.comanda_server import lan_ips
 
-        from app.core.network.comanda_server import is_lan_candidate
+        from app.core.network.netinfo import usable
 
-        ips = lan_ips()      # solo IP reales (puede estar vacía sin red)
+        ips = lan_ips()      # IP de la PC (vacía solo sin ninguna IPv4)
         assert isinstance(ips, list)
-        assert all(is_lan_candidate(ip) for ip in ips)
+        assert all(usable(ip) for ip in ips)
 
 
 class TestStaffDelete:

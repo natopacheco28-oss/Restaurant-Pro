@@ -76,8 +76,8 @@ def response_size(payload: dict) -> int:
 
 
 # Puertos: el guardado (5510 por defecto) y, si otro programa lo ocupa,
-# estos en orden. NUNCA aleatorios ni < 1024: la APK busca 5510, el puerto
-# anunciado por mDNS y el «Puerto adicional» que escriba el usuario.
+# estos en orden. NUNCA aleatorios ni < 1024: el usuario escribe en la APK
+# el puerto que muestra el panel.
 DEFAULT_PORT = 5510
 FALLBACK_PORTS = (5510, 5511, 5512, 5513, 5514, 5515)
 OWN_INSTANCE_MESSAGE = "Restaurant Pro ya está abierto en esta PC"
@@ -101,8 +101,7 @@ def candidate_ports(preferred: int) -> list[int]:
 def port_notice(preferred: int, used: int) -> str:
     """Aviso (texto fijo) cuando se usa un puerto alterno."""
     return (f"El puerto {preferred} está ocupado por otro programa. Restaurant Pro "
-            f"usa el {used}. Los teléfonos lo encuentran solos; si no aparece, "
-            f"escribe {used} en 'Puerto adicional' del teléfono.")
+            f"usa el {used}: en la APK escribe {used} como puerto.")
 
 
 def describe_bind_error(exc: OSError) -> str:
@@ -192,9 +191,7 @@ class ComandaServer:
                  bus: Any, settings: Any,
                  customer_service: Any = None,
                  waiter_service: Any = None,
-                 menu_sync: Any = None,
-                 advertiser: Any = None,
-                 broadcast: Any = None) -> None:
+                 menu_sync: Any = None) -> None:
         self._service = comanda_service
         self._catalog = catalog_service
         self._bus = bus
@@ -213,41 +210,12 @@ class ComandaServer:
         self.port_notice = ""          # aviso de puerto alterno
         self.start_error = ""          # por qué no arrancó (texto para la UI)
         self.other_instance = False    # otra copia ya atiende en esta PC
-        # IP REAL de ESTA PC a la que ya se conectó una APK (prioridad 1).
-        # Se guarda en comandas.verified_ip; al iniciar se borra si es de un
-        # adaptador virtual (ver netinfo.clean_saved_verified).
-        try:
-            from app.core.network import netinfo  # noqa: PLC0415
-
-            netinfo.clean_saved_verified(settings)
-        except Exception:  # noqa: BLE001
-            pass
         # Dispositivos APK conectados: ip → {role, name, last_seen}
         self._devices: dict[str, dict] = {}
         # Hook opcional: la PC notifica en vivo cada comanda nueva
         self.on_new_comanda = None
         # Intentos fallidos de PIN de desarrollador: ip → (fallos, hasta)
         self._dev_pin_fails: dict[str, tuple[int, float]] = {}
-        # Detección automática (mDNS/DNS-SD): solo un anuncio en la red; el
-        # protocolo TCP no cambia y la conexión manual sigue igual.
-        if advertiser is None:
-            try:
-                from app.core.network.discovery import ServiceAdvertiser  # noqa: PLC0415
-
-                advertiser = ServiceAdvertiser(settings)
-            except Exception:  # noqa: BLE001 — sin anuncio, el servidor sigue
-                advertiser = None
-        self.advertiser = advertiser
-        # Respaldo de mDNS: responde búsquedas por broadcast UDP (pasa entre
-        # Ethernet y WiFi aunque el router filtre el multicast).
-        if broadcast is None:
-            try:
-                from app.core.network.broadcast import BroadcastResponder  # noqa: PLC0415
-
-                broadcast = BroadcastResponder(settings, tcp_port=lambda: self.port)
-            except Exception:  # noqa: BLE001
-                broadcast = None
-        self.broadcast = broadcast
 
     # ------------------------------------------------------------------
     # Ciclo de vida
@@ -273,32 +241,6 @@ class ComandaServer:
     def port(self) -> int:
         """Puerto en uso (el alterno si hubo que usarlo) o el guardado."""
         return self._active_port or self.preferred_port
-
-    @property
-    def confirmed_ip(self) -> str:
-        try:
-            from app.core.network import netinfo  # noqa: PLC0415
-
-            return netinfo.verified_ip()
-        except Exception:  # noqa: BLE001
-            return ""
-
-    def _remember_verified_ip(self, local_ip: str) -> None:
-        """Una APK se conectó a esta IP: si es REAL, pasa a ser la principal."""
-        try:
-            from app.core.network import netinfo  # noqa: PLC0415
-
-            if local_ip == netinfo.verified_ip() or not netinfo.is_real_ip(local_ip):
-                return
-            netinfo.set_verified_ip(local_ip)
-            self._settings.set("comandas.verified_ip", local_ip)
-            from app.application import log  # noqa: PLC0415
-
-            log.info("Red: una APK se conectó a %s; queda como IP principal.", local_ip)
-            if self.advertiser is not None:
-                self.advertiser.refresh()       # mDNS: esta IP primero
-        except Exception:  # noqa: BLE001
-            pass
 
     def _token(self) -> str:
         try:
@@ -359,9 +301,6 @@ class ComandaServer:
             self._thread.start()
 
             log.info("Servidor de comandas escuchando en 0.0.0.0:%s", self.port)
-            # Anunciar SOLO cuando ya escucha (el anuncio corre en su propio
-            # hilo y nunca impide que el servidor funcione).
-            self._advertise()
             return True
 
     @staticmethod
@@ -386,62 +325,11 @@ class ComandaServer:
             raise
         return server
 
-    def _advertise(self) -> None:
-        try:
-            if self.advertiser is not None:
-                self.advertiser.publish(self.port)
-        except Exception as exc:  # noqa: BLE001
-            from app.application import log  # noqa: PLC0415
-
-            log.warning("mDNS: no se pudo iniciar el anuncio: %s", exc)
-        try:
-            if self.broadcast is not None:
-                self.broadcast.stop()           # aplica cambios de ajustes
-                self.broadcast.start()
-        except Exception as exc:  # noqa: BLE001
-            from app.application import log  # noqa: PLC0415
-
-            log.warning("Broadcast: no se pudo iniciar: %s", exc)
-
-    def broadcast_status(self) -> dict:
-        try:
-            if self.broadcast is not None:
-                return self.broadcast.status()
-        except Exception as exc:  # noqa: BLE001
-            return {"state": "error", "message": str(exc), "port": 0}
-        return {"state": "unavailable", "message": "", "port": 0}
-
-    def discovery_status(self) -> dict:
-        """Estado de la detección automática para la interfaz."""
-        try:
-            return self.advertiser.status() if self.advertiser is not None else \
-                {"state": "unavailable", "message": "Sin detección automática.",
-                 "name": "", "port": 0, "addresses": []}
-        except Exception as exc:  # noqa: BLE001
-            return {"state": "error", "message": str(exc), "name": "", "port": 0,
-                    "addresses": []}
-
     def shutdown(self) -> None:
-        """Cierre del programa: retira el anuncio y detiene el servidor."""
+        """Cierre del programa: detiene el servidor."""
         self.stop()
-        try:
-            if self.advertiser is not None:
-                self.advertiser.shutdown()
-        except Exception:
-            pass
 
     def stop(self) -> None:
-        # Primero se retira el anuncio (los teléfonos dejan de ver esta PC)
-        try:
-            if self.advertiser is not None:
-                self.advertiser.withdraw()
-        except Exception:
-            pass
-        try:
-            if self.broadcast is not None:
-                self.broadcast.stop()
-        except Exception:
-            pass
         with self._lock:
             self._running.clear()
             server, self._server = self._server, None
@@ -475,12 +363,6 @@ class ComandaServer:
 
     def _serve_client(self, client: socket.socket, addr) -> None:
         try:
-            try:
-                local_ip = str(client.getsockname()[0])
-                if is_lan_candidate(local_ip) and local_ip != str(addr[0]):
-                    self._remember_verified_ip(local_ip)
-            except OSError:
-                pass
             client.settimeout(10)
             buffer = b""
             while True:
@@ -1136,31 +1018,21 @@ class ComandaServer:
         return {"ok": False, "message": f"Acción desconocida: {action or '(vacía)'}"}
 
 
-def is_lan_candidate(ip: str) -> bool:
-    """IPv4 privada RFC 1918 utilizable por los teléfonos (sin 127.x,
-    169.254.x, 0.0.0.0, 100.64.x ni públicas)."""
-    from app.core.network.netinfo import ip_discard_reason  # noqa: PLC0415
-
-    return not ip_discard_reason(ip)
-
-
 def best_lan_ip(confirmed: str = "") -> str:
-    """LA IP que debe usar la APK: la principal de real_ipv4_addresses().
+    """La IP de esta PC que se escribe en la APK (la principal de netinfo).
 
-    «» si la PC no está en ninguna red local real (nunca 127.0.0.1 ni una
-    IP de un adaptador virtual).
+    «» solo si la PC no tiene ninguna IPv4 (aparte de 127.x).
     """
     from app.core.network import netinfo  # noqa: PLC0415
 
-    real = netinfo.real_ipv4_addresses(confirmed or None)
-    return real[0].ip if real else ""
+    return netinfo.primary_ip()
 
 
 def lan_ips() -> list[str]:
-    """IPv4 REALES de esta PC (Ethernet, WiFi…), la principal primero."""
+    """IPv4 de esta PC, la principal primero."""
     from app.core.network import netinfo  # noqa: PLC0415
 
-    return [a.ip for a in netinfo.real_ipv4_addresses()]
+    return [a.ip for a in netinfo.current()]
 
 
 def lan_ip() -> str:

@@ -175,26 +175,25 @@ solo para la lógica de negocio, sobre **SQLite**.
 - **Cocina siempre sincronizada**: `comandas` con `since_id:0` devuelve
   todas las comandas activas para retirar las borradas y reflejar cambios.
 - Todas las respuestas caben en **64 KiB** (límite de la APK).
-- **Red automática**: la PC usa **solo sus IP reales** (Wi-Fi/Ethernet;
-  nunca WSL, Hyper-V, VPN, VirtualBox… — esos solo salen en el log como
-  «descartado») y se actualiza sola cada 5 s si cambia la IP. Se anuncia por
-  mDNS como `_restaurantpro._tcp` («Restaurant Pro - <nombre de la PC>») con
-  su puerto real y responde a la búsqueda por broadcast UDP 5510; la
-  conexión manual sigue igual.
+- **Conexión manual (sin detección automática)**: la PC detecta su propia
+  IP (la de la ruta del sistema, Wi-Fi o Ethernet; los adaptadores virtuales
+  como WSL/Hyper-V/VPN van al final y con aviso) y la muestra junto al
+  puerto. El mesero escribe **IP y puerto** en la APK una vez; la APK los
+  guarda. Si la IP de la PC cambia, el panel se actualiza solo. No hay mDNS
+  ni broadcast. Detalles: [`docs/CONEXION_MANUAL.md`](docs/CONEXION_MANUAL.md).
 - **Puerto**: 5510; si otro programa lo ocupa usa 5511–5515 (en orden, sin
   guardarlo) y avisa. Si Restaurant Pro ya está abierto, no abre un segundo
   servidor y trae la ventana al frente.
-- **Panel «Conexión con el teléfono»** (Configuración → Cocina / Red): IP :
-  puerto grande, otras IP reales, semáforo de servidor, red
-  (Privada/Pública), firewall y detección, con «Configurar firewall…» y
+- **Panel «Conexión con el teléfono»** (Configuración → Cocina / Red): IP y
+  puerto grandes para escribir en la APK, otras IP de la PC, semáforo de
+  servidor, red (Privada/Pública) y firewall, con «Configurar firewall…» y
   «Marcar como Privada…» (siempre con confirmación y aviso UAC; el firewall
   nunca se desactiva).
-- **Firewall**: reglas `netsh` «Restaurant Pro» (programa), «Restaurant Pro
-  TCP» 5510-5515, «Restaurant Pro mDNS» UDP 5353 y «Restaurant Pro
-  broadcast» UDP 5510, solo desde la red local. Las crea el instalador (casilla
-  marcada por defecto) o el programa al iniciar si faltan. Detalles y
-  pruebas: [`docs/DESCUBRIMIENTO_MDNS.md`](docs/DESCUBRIMIENTO_MDNS.md).
-  Buscar desde otra PC: `python scripts/buscar_pc.py --broadcast --ping`.
+- **Firewall**: reglas `netsh` «Restaurant Pro» (programa) y «Restaurant Pro
+  TCP» 5510-5515, solo desde la red local. Las crea el instalador (casilla
+  marcada por defecto) o el programa al iniciar si faltan; las reglas UDP
+  «Restaurant Pro mDNS» y «Restaurant Pro broadcast» de versiones anteriores
+  se borran.
 - Protocolo exacto: [`docs/PROTOCOLO_APK.md`](docs/PROTOCOLO_APK.md) ·
   riesgos y propuestas de seguridad:
   [`docs/SEGURIDAD_APK.md`](docs/SEGURIDAD_APK.md). Para probar desde

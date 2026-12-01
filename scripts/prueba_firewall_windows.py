@@ -7,9 +7,9 @@
 3. Intenta el camino real con aviso UAC (ShellExecuteEx «runas»); en CI no
    hay escritorio interactivo, así que solo se informa el resultado.
 4. Aplica el MISMO script directamente (el runner ya es administrador): usa
-   netsh con las reglas «Restaurant Pro», «Restaurant Pro TCP» (5510-5515),
-   «Restaurant Pro mDNS» (UDP 5353), «Restaurant Pro broadcast» (UDP 5510)
-   y, para un puerto manual fuera del rango, «Restaurant Pro TCP <n>».
+   netsh con las reglas «Restaurant Pro» y «Restaurant Pro TCP» (5510-5515)
+   y, para un puerto manual fuera del rango, «Restaurant Pro TCP <n>». Las
+   reglas UDP de la detección automática (ya eliminada) se BORRAN.
 5. Consulta → todo permitido en perfiles Privado+Público, solo desde la red
    local; bloqueo desactivado; reglas antiguas borradas; reaplicar no
    duplica.
@@ -59,8 +59,14 @@ def direct_elevate(script_path: str, timeout: int) -> int:
     return proc.returncode
 
 
-NAMES = [fw.RULE_PROGRAM, fw.RULE_TCP, fw.RULE_MDNS, fw.RULE_BROADCAST,
-         fw.tcp_rule_name(PORT)]
+NAMES = [fw.RULE_PROGRAM, fw.RULE_TCP, fw.tcp_rule_name(PORT)]
+OBSOLETE = [fw.RULE_MDNS, fw.RULE_BROADCAST]
+
+
+def count_obsolete() -> str:
+    names = ", ".join(f"'{n}'" for n in OBSOLETE)
+    return ps(f"@(Get-NetFirewallRule -DisplayName @({names}) "
+              "-ErrorAction SilentlyContinue).Count").stdout.strip()
 
 
 def count_named() -> str:
@@ -104,13 +110,18 @@ def main() -> int:
                  f"-Group '{fw.LEGACY_GROUP}' -Direction Inbound -Action Allow -Protocol TCP "
                  f"-LocalPort {PORT} -Program '{exe}' -Profile Any | Out-Null")
         check("regla de la versión anterior creada", old.returncode == 0, old.stderr[:200])
+        for name, udp in ((fw.RULE_MDNS, 5353), (fw.RULE_BROADCAST, 5510)):
+            subprocess.run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={name}",
+                            "dir=in", "action=allow", "protocol=UDP", f"localport={udp}"],
+                           capture_output=True, text=True)
+        check("reglas UDP antiguas (mDNS/broadcast) creadas", count_obsolete() == "2",
+              count_obsolete())
 
         st = fw.check_status(PORT)
         note("estado inicial:" + str(st.get("message")))
         check("consulta funciona sin errores", st.get("checked") is True)
         check("detecta reglas faltantes",
-              st.get("tcp") is False and st.get("mdns") is False
-              and st.get("broadcast") is False and st.get("program") is False)
+              st.get("tcp") is False and st.get("program") is False)
         check("detecta el bloqueo", int(st.get("blocks") or 0) >= 1, st.get("blocks"))
 
         uac = fw.apply_rules(PORT, elevate=lambda p, t: fw._shell_execute_elevated(p, 45))
@@ -122,7 +133,8 @@ def main() -> int:
 
         st = fw.check_status(PORT)
         note("estado final:" + str(st.get("message")))
-        for key in ("program", "tcp", "mdns", "broadcast"):
+        check("reglas UDP antiguas borradas", count_obsolete() == "0", count_obsolete())
+        for key in ("program", "tcp"):
             check(f"{key} permitido", st.get(key) is True)
         check("estado final OK", st.get("ok") is True, st.get("message"))
         check("bloqueo desactivado", int(st.get("blocks") or 0) == 0, st.get("blocks"))
@@ -150,7 +162,7 @@ def main() -> int:
         check("Restaurant Pro TCP = 5510-5515", tcp_port == "5510-5515", tcp_port)
 
         again = fw.apply_rules(PORT, elevate=direct_elevate)
-        check("reaplicar no duplica reglas", again.get("ok") and count_named() == "5",
+        check("reaplicar no duplica reglas", again.get("ok") and count_named() == "3",
               count_named())
     finally:
         cleanup()

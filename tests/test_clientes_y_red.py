@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.core.network import comanda_server
-from app.core.network.comanda_server import best_lan_ip, is_lan_candidate
+from app.core.network.comanda_server import best_lan_ip
 from app.core.services.comanda_service import ComandaService
 from app.core.services.customer_service import CustomerService
 
@@ -59,34 +59,35 @@ def test_eliminar_cliente_inexistente(db, bus, settings):
 
 @pytest.mark.parametrize("ip,ok", [
     ("192.168.1.20", True), ("10.0.0.5", True), ("172.16.4.2", True),
-    ("127.0.0.1", False), ("169.254.10.3", False), ("0.0.0.0", False),
-    ("8.8.8.8", False), ("no-ip", False), ("", False),
+    ("169.254.10.3", True), ("8.8.8.8", True),          # se muestran con aviso
+    ("127.0.0.1", False), ("0.0.0.0", False), ("224.0.0.251", False),
+    ("no-ip", False), ("", False),
 ])
-def test_is_lan_candidate(ip, ok):
-    assert is_lan_candidate(ip) is ok
+def test_usable(ip, ok):
+    from app.core.network.netinfo import usable
+
+    assert usable(ip) is ok
 
 
-def _fake_net(monkeypatch, items, primary=""):
+def _fake_net(monkeypatch, items, route=""):
     from app.core.network import netinfo
 
+    netinfo._state.update(addresses=None, ts=0.0)
     monkeypatch.setattr(netinfo, "collect_raw", lambda: (list(items), "prueba"))
-    monkeypatch.setattr(netinfo, "route_primary_ipv4", lambda: primary)
+    monkeypatch.setattr(netinfo, "route_ipv4", lambda: route)
 
 
-def test_best_lan_ip_prefiere_la_confirmada(monkeypatch):
+def test_best_lan_ip_es_la_de_la_ruta(monkeypatch):
     from app.core.network.netinfo import RawIp
 
     _fake_net(monkeypatch, [
         RawIp("192.168.1.20", 24, "Wi-Fi", "Intel Wi-Fi 6", 71, True, True, 35),
         RawIp("192.168.0.50", 24, "Ethernet", "Realtek PCIe GbE", 6, True, False, 25)],
-        "192.168.1.20")
-    assert best_lan_ip("192.168.0.50") == "192.168.0.50"
-    assert best_lan_ip("") == "192.168.1.20"
-    assert best_lan_ip("127.0.0.1") == "192.168.1.20"   # confirmada inválida
-    assert best_lan_ip("10.9.9.9") == "192.168.1.20"    # confirmada que ya no existe
+        "192.168.0.50")
+    assert best_lan_ip() == "192.168.0.50"
 
 
-def test_best_lan_ip_descarta_virtuales_y_apipa(monkeypatch):
+def test_best_lan_ip_prefiere_la_real_a_virtuales_y_apipa(monkeypatch):
     from app.core.network.netinfo import RawIp
 
     _fake_net(monkeypatch, [

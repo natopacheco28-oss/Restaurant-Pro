@@ -1750,39 +1750,29 @@ class ComandaController(_Base):
         return self.guarded(run)
 
     def _network_cfg(self) -> dict:
-        """Panel «Conexión con el teléfono»: SOLO IP reales (WiFi/Ethernet).
-
-        Las IP de adaptadores virtuales (WSL, Hyper-V, Docker, VPN…) nunca
-        llegan aquí: netinfo las descarta y solo las anota en el log.
-        """
+        """Panel «Conexión con el teléfono»: la IP de esta PC y el puerto, para
+        escribirlos a mano en la APK (no hay detección automática)."""
         server = getattr(self.ctx, "comanda_server", None)
         try:
             from app.core.network import netinfo
 
-            real = netinfo.current()
-            confirmed = netinfo.verified_ip()
-            hint = "" if real else netinfo.no_network_reason()
+            found = netinfo.current()
+            others = netinfo.other_addresses(found)
+            error = ""
         except Exception as exc:
-            real, confirmed = [], ""
-            hint = f"No se pudo leer la red de esta PC ({exc})."
-        addresses = []
-        for a in real:
-            d = a.to_dict()
-            d.update(confirmed=bool(confirmed) and a.ip == confirmed, best=a.primary)
-            addresses.append(d)
-        primary = addresses[0] if addresses else None
+            found, others = [], []
+            error = f"No se pudo leer la red de esta PC ({exc})."
+        primary = found[0].to_dict() if found else None
         settings = self.ctx.settings
         return {
             "ip": primary["ip"] if primary else "",
             "kindLabel": primary["kindLabel"] if primary else "",
+            "adapter": primary["adapter"] if primary else "",
+            "ip_warning": primary["warning"] if primary else "",
             "has_network": primary is not None,
-            "no_network_hint": hint,
-            "ips": [d["ip"] for d in addresses],
-            "addresses": addresses,
-            "broadcast": (server.broadcast_status()
-                          if server is not None and hasattr(server, "broadcast_status")
-                          else {"state": "unavailable", "message": "", "port": 0}),
-            "ip_confirmed": bool(primary and primary["confirmed"]),
+            "network_error": error,
+            "ips": [a.ip for a in found],
+            "addresses": ([primary] if primary else []) + [a.to_dict() for a in others],
             "port": int(server.port) if server else 5510,
             "preferred_port": int(getattr(server, "preferred_port", 0) or
                                   settings.get("comandas.port", 5510) or 5510),
@@ -1791,27 +1781,7 @@ class ComandaController(_Base):
             "other_instance": bool(getattr(server, "other_instance", False)),
             "running": bool(server.is_running()) if server else False,
             "token": str(settings.get("comandas.token", "") or ""),
-            "discovery_enabled": bool(settings.get("comandas.discovery", True)),
-            "discovery_name": str(settings.get("comandas.discovery_name", "") or ""),
-            "discovery_default_name": self._default_discovery_name(),
-            "discovery": self._discovery_status(),
         }
-
-    @staticmethod
-    def _default_discovery_name() -> str:
-        try:
-            from app.core.network.discovery import default_label
-
-            return default_label()
-        except Exception:
-            return "Caja"
-
-    def _discovery_status(self) -> dict:
-        server = getattr(self.ctx, "comanda_server", None)
-        if server is None or not hasattr(server, "discovery_status"):
-            return {"state": "unavailable", "message": "Sin detección automática.",
-                    "name": "", "port": 0, "addresses": []}
-        return server.discovery_status()
 
     # ---------------- Firewall de Windows ----------------
     # Nunca se cambia en silencio: el usuario lo pide (botón o aviso al
@@ -1906,33 +1876,6 @@ class ComandaController(_Base):
     def set_firewall_prompt(self, enabled: bool) -> None:
         self.ctx.settings.set("comandas.firewall_prompt", bool(enabled))
         self.firewallChanged.emit()
-
-    @Slot(result="QVariantMap")
-    def discovery_status(self) -> dict:
-        """Estado del anuncio mDNS (la interfaz lo consulta periódicamente)."""
-        return self._discovery_status()
-
-    @Slot(bool, str, result="QVariantMap")
-    def set_discovery(self, enabled: bool, name: str) -> dict:
-        """Activa/desactiva el anuncio mDNS y cambia el nombre de la caja.
-        No toca el servidor TCP ni el protocolo de comandas."""
-        def run():
-            from app.core.network.discovery import instance_name
-
-            # vacío = nombre de la PC (cada PC se distingue sola)
-            label = str(name or "").strip()[:40]
-            self.ctx.settings.set("comandas.discovery", bool(enabled))
-            self.ctx.settings.set("comandas.discovery_name", label)
-            server = getattr(self.ctx, "comanda_server", None)
-            if server is not None and server.is_running() and server.advertiser:
-                server._advertise()   # re-anuncia (mDNS + broadcast) o retira
-            return {"message": (f"La APK verá esta PC como «{instance_name(label)}»."
-                                if enabled else
-                                "Detección automática desactivada. La APK puede "
-                                "conectarse escribiendo la IP.")}
-        payload = self.guarded(run)
-        self.networkCfgChanged.emit()
-        return payload
 
     def _get_network_cfg(self) -> dict:
         return self._network_cfg()

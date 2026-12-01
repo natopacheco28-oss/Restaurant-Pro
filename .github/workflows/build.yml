@@ -73,19 +73,19 @@ jobs:
       - name: Compilar RestaurantePro.exe
         run: pyinstaller restaurante_pro.spec --noconfirm
 
-      - name: Verificar mDNS y broadcast dentro del EXE (zeroconf empaquetado)
+      - name: Verificar IP de la PC y servidor TCP dentro del EXE
         shell: powershell
         run: |
-          $out = Join-Path $env:RUNNER_TEMP "mdns-check.txt"
-          $env:RESTPRO_SELFTEST_MDNS = $out
+          $out = Join-Path $env:RUNNER_TEMP "red-check.txt"
+          $env:RESTPRO_SELFTEST_RED = $out
           $p = Start-Process -FilePath dist/RestaurantePro/RestaurantePro.exe -Wait -PassThru
-          if (Test-Path $out) { Get-Content $out | ForEach-Object { Write-Host "::notice title=mDNS EXE::$_" } } else { Write-Host "::error title=mDNS EXE::sin archivo de resultado" }
-          if ($p.ExitCode -ne 0) { throw "El EXE no pudo cargar zeroconf (codigo $($p.ExitCode))" }
+          if (Test-Path $out) { Get-Content $out | ForEach-Object { Write-Host "::notice title=Red EXE::$_" } } else { Write-Host "::error title=Red EXE::sin archivo de resultado" }
+          if ($p.ExitCode -ne 0) { throw "El EXE no detecto la IP o no respondio por TCP (codigo $($p.ExitCode))" }
 
       - name: Probar reglas del Firewall de Windows (real, se limpian al final)
         run: python scripts/prueba_firewall_windows.py dist/RestaurantePro/RestaurantePro.exe
 
-      - name: Probar red real de Windows (IP reales y puertos 5510-5515)
+      - name: Probar red real de Windows (IP de la PC y puertos 5510-5515)
         run: python scripts/prueba_red_windows.py
 
       - name: Compilar instalador (Inno Setup)

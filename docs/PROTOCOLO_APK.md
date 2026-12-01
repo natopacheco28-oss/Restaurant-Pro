@@ -26,26 +26,13 @@ de forma permanente).
 
 Toda respuesta trae `"ok": true|false`; si es `false`, `"message"` legible.
 
-### Detección automática (mDNS / DNS-SD)
+### Conexión: IP y puerto escritos a mano
 
-La PC anuncia `_restaurantpro._tcp.local.` cuando el servidor ya escucha:
-instancia `Restaurant Pro - <nombre>`, el **puerto real** configurado,
-IPv4 locales y TXT exacto `app=restaurant-pro`, `protocol=2`. La APK
-busca `_restaurantpro._tcp`, resuelve IP/puerto y luego usa **este mismo
-protocolo TCP sin cambios**. El TXT indica compatibilidad, no autentica.
-La conexión manual por IP:puerto sigue siendo válida. Detalles, firewall y
-pruebas: [`DESCUBRIMIENTO_MDNS.md`](DESCUBRIMIENTO_MDNS.md).
-
-### Detección por broadcast UDP (respaldo, PC por cable)
-
-Si el router no pasa mDNS entre Ethernet y WiFi, la APK envía por UDP al
-puerto **5510**, a `255.255.255.255` **y** al broadcast de su subred:
-`{"action":"discover","app":"restaurant-pro"}`. La PC responde por UDP a la
-IP:puerto de origen con
-`{"app":"restaurant-pro","protocol":2,"name":"…","port":<tcp>,"ip":"…","ips":[…]}`.
-La APK usa la **IP de origen** de la respuesta y el `port`, y verifica con
-`ping`. Tampoco autentica. Detalles en
-[`DESCUBRIMIENTO_MDNS.md`](DESCUBRIMIENTO_MDNS.md) §4 bis.
+La PC **no** se anuncia en la red (sin mDNS ni broadcast). El panel
+**Configuración → Cocina / Red → Conexión con el teléfono** muestra la IP de
+la PC y el puerto (5510, o 5511–5515 si otro programa ocupa 5510); el
+usuario los escribe en la APK y la APK verifica con `ping`. Detalles:
+[`CONEXION_MANUAL.md`](CONEXION_MANUAL.md).
 
 ### Cómo se respeta el límite de 64 KiB
 - **`comandas`**: si la lista no cabe, se omiten campos redundantes en este

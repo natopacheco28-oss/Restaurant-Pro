@@ -51,15 +51,14 @@ Name: "{autoprograms}\Restaurante Pro"; Filename: "{app}\RestaurantePro.exe"
 Name: "{autodesktop}\Restaurante Pro"; Filename: "{app}\RestaurantePro.exe"; Tasks: desktopicon
 
 [Run]
-; primero se borran las reglas con el mismo nombre (reinstalar no duplica)
+; primero se borran las reglas con el mismo nombre (reinstalar no duplica) y
+; las de la versión con detección automática (mDNS/broadcast), que ya no se usan
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Restaurant Pro"""; Flags: runhidden; Tasks: firewall; StatusMsg: "Configurando el firewall..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Restaurant Pro TCP"""; Flags: runhidden; Tasks: firewall; StatusMsg: "Configurando el firewall..."
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Restaurant Pro mDNS"""; Flags: runhidden; Tasks: firewall; StatusMsg: "Configurando el firewall..."
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Restaurant Pro broadcast"""; Flags: runhidden; Tasks: firewall; StatusMsg: "Configurando el firewall..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Restaurant Pro mDNS"""; Flags: runhidden; StatusMsg: "Configurando el firewall..."
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Restaurant Pro broadcast"""; Flags: runhidden; StatusMsg: "Configurando el firewall..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Restaurant Pro"" program=""{app}\RestaurantePro.exe"" dir=in action=allow enable=yes profile=private,public remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"; Flags: runhidden; Tasks: firewall; StatusMsg: "Permitiendo que los teléfonos se conecten..."
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Restaurant Pro TCP"" protocol=TCP localport=5510-5515 dir=in action=allow enable=yes profile=private,public remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"; Flags: runhidden; Tasks: firewall; StatusMsg: "Permitiendo que los teléfonos se conecten..."
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Restaurant Pro mDNS"" protocol=UDP localport=5353 dir=in action=allow enable=yes profile=private,public remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"; Flags: runhidden; Tasks: firewall; StatusMsg: "Permitiendo que los teléfonos se conecten..."
-Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Restaurant Pro broadcast"" protocol=UDP localport=5510 dir=in action=allow enable=yes profile=private,public remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"; Flags: runhidden; Tasks: firewall; StatusMsg: "Permitiendo que los teléfonos se conecten..."
 Filename: "{app}\RestaurantePro.exe"; Description: "Abrir Restaurante Pro"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

@@ -42,13 +42,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "enabled": True,         # servidor LAN para meseros (APK Android)
         "port": 5510,
         "token": "",             # PIN opcional que debe enviar la APK
-        "discovery": True,       # anunciar por mDNS (_restaurantpro._tcp)
-        # «Restaurant Pro - <nombre>» en la APK; vacío = nombre de la PC
-        "discovery_name": "",
         "firewall_prompt": True,  # preguntar al iniciar si faltan reglas
-        # IP REAL de esta PC a la que ya se conectó una APK (prioridad 1).
-        # Se borra al iniciar si es de un adaptador virtual o no es válida.
-        "verified_ip": "",
     },
     "loyalty": {
         "enabled": False,        # puntos de fidelidad (Ajustes → Seguridad)

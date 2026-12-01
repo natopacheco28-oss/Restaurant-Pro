@@ -2,9 +2,9 @@
 
 1. Instala en silencio SIN la casilla del firewall → no crea reglas.
 2. Instala en silencio CON la casilla (marcada por defecto) → crea
-   «Restaurant Pro» (el .exe instalado), «Restaurant Pro TCP» 5510-5515,
-   «Restaurant Pro mDNS» UDP 5353 y «Restaurant Pro broadcast» UDP 5510, y
-   el programa las da por buenas (check_status → ok).
+   «Restaurant Pro» (el .exe instalado) y «Restaurant Pro TCP» 5510-5515,
+   y el programa las da por buenas (check_status → ok). Las reglas UDP de la
+   detección automática de versiones anteriores se borran siempre.
 3. Reinstalar no duplica reglas.
 4. Desinstala → las reglas desaparecen.
 
@@ -32,7 +32,8 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:  # noqa: BLE001
         pass
 DIR = Path(r"C:\RPInstallTest")
-NAMES = [fw.RULE_PROGRAM, fw.RULE_TCP, fw.RULE_MDNS, fw.RULE_BROADCAST]
+NAMES = [fw.RULE_PROGRAM, fw.RULE_TCP]
+OBSOLETE = [fw.RULE_MDNS, fw.RULE_BROADCAST]
 failures: list[str] = []
 
 
@@ -57,8 +58,8 @@ def ps(script: str) -> str:
                            script], capture_output=True, text=True, timeout=120).stdout.strip()
 
 
-def rule_count() -> int:
-    names = ", ".join(f"'{n}'" for n in NAMES)
+def rule_count(names_list=None) -> int:
+    names = ", ".join(f"'{n}'" for n in (names_list or NAMES))
     out = ps(f"@(Get-NetFirewallRule -DisplayName @({names}) "
              "-ErrorAction SilentlyContinue).Count")
     return int(out or 0)
@@ -93,15 +94,24 @@ def main() -> int:
     for args in fw.netsh_delete_args():
         subprocess.run(["netsh"] + args, capture_output=True)
     try:
+        # reglas UDP que dejaba la versión con detección automática
+        for name, udp in ((fw.RULE_MDNS, 5353), (fw.RULE_BROADCAST, 5510)):
+            subprocess.run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={name}",
+                            "dir=in", "action=allow", "protocol=UDP", f"localport={udp}"],
+                           capture_output=True)
+        check("reglas UDP antiguas creadas", rule_count(OBSOLETE) == 2, str(rule_count(OBSOLETE)))
         code = install(setup, "/MERGETASKS=!firewall")
         check("instalación sin la casilla", code == 0, str(code))
         check("programa instalado", (DIR / "RestaurantePro.exe").exists())
         check("sin la casilla no crea reglas", rule_count() == 0, str(rule_count()))
+        check("la instalación borra las reglas UDP antiguas", rule_count(OBSOLETE) == 0,
+              str(rule_count(OBSOLETE)))
         uninstall()
 
         code = install(setup, "/MERGETASKS=firewall")
         check("instalación con la casilla", code == 0, str(code))
-        check("crea las 4 reglas", rule_count() == 4, str(rule_count()))
+        check("crea las 2 reglas", rule_count() == 2, str(rule_count()))
+        check("no crea reglas UDP", rule_count(OBSOLETE) == 0, str(rule_count(OBSOLETE)))
         exe = str(DIR / "RestaurantePro.exe")
         program = ps(f"(Get-NetFirewallRule -DisplayName '{fw.RULE_PROGRAM}' | "
                      "Get-NetFirewallApplicationFilter).Program")
@@ -119,7 +129,7 @@ def main() -> int:
         check("puerto alterno 5512 cubierto", fw.check_status(5512).get("tcp") is True)
 
         code = install(setup, "/MERGETASKS=firewall")
-        check("reinstalar no duplica", code == 0 and rule_count() == 4, str(rule_count()))
+        check("reinstalar no duplica", code == 0 and rule_count() == 2, str(rule_count()))
 
         uninstall()
         check("desinstalar borra las reglas", rule_count() == 0, str(rule_count()))

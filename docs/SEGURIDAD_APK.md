@@ -13,7 +13,7 @@ romperían la compatibilidad con la APK Restaurant Pro Móvil 1.1.
 | Token de conexión | Valor fijo opcional, configurado en Ajustes → Cocina / Red; viaja en cada petición | Evita conexiones accidentales; **no** protege contra alguien que capture el tráfico |
 | PIN de usuarios (4–6 dígitos) | Hash SHA-256 + sal en la BD; viaja en claro en `login` | Débil (espacio pequeño, sin cifrado en tránsito) |
 | PIN de desarrollador (`reset_user_data`) | Verificado contra el hash PBKDF2 del usuario maestro; bloqueo de 60 s tras 5 fallos por IP | **Está integrado en la APK y puede extraerse** con herramientas de ingeniería inversa. Es una confirmación contra errores, **no** una protección fuerte |
-| Detección automática (mDNS) | La PC anuncia `_restaurantpro._tcp` con nombre, IP, puerto y TXT `app=restaurant-pro`, `protocol=2` (sin PIN, token, usuarios ni datos del negocio) | **No autentica**: cualquier equipo de la red puede anunciar un servicio con el mismo tipo y nombre. Solo ayuda a encontrar la PC; el login no cambia. Ver [`DESCUBRIMIENTO_MDNS.md`](DESCUBRIMIENTO_MDNS.md) |
+| Conexión por IP:puerto | El usuario escribe la IP y el puerto de la PC en la APK (no hay anuncio en la red: sin mDNS ni broadcast) | La APK confía en la IP escrita: si otro equipo ocupara esa IP podría hacerse pasar por la PC. El `ping` solo comprueba compatibilidad, **no** autentica |
 | `user_id` | Lo declara la APK tras el login | El servidor no puede distinguir una APK legítima de otra que envíe el mismo `user_id` |
 
 Consecuencias prácticas:

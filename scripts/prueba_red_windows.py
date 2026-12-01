@@ -1,9 +1,9 @@
-"""Prueba REAL de la red en Windows (CI): IP reales y puertos 5510–5515.
+"""Prueba REAL de la red en Windows (CI): IP de la PC y puertos 5510–5515.
 
 1. Lee los adaptadores con GetAdaptersAddresses (ctypes, sin PowerShell) y
-   muestra qué IP se usan y cuáles se descartan (y por qué).
-2. Comprueba que ninguna IP elegida es loopback, APIPA, 100.64 ni de un
-   adaptador virtual, y que la lectura tarda poco.
+   la ruta del sistema, y muestra la IP que el panel pide escribir en la APK.
+2. Comprueba que hay una IP, que la principal es la de la ruta (no la de
+   vEthernet/WSL ni APIPA) y que la lectura tarda poco.
 3. Puertos con sockets REALES (SO_EXCLUSIVEADDRUSE):
    - 5510 ocupado por otro programa → el servidor usa 5511 y avisa;
    - una segunda copia de Restaurant Pro → no abre otro servidor;
@@ -60,24 +60,9 @@ class Settings(dict):
         self[k] = v
 
 
-class NoAdv:
-    def publish(self, port): pass
-    def withdraw(self, *a, **k): pass
-    def refresh(self, *a, **k): pass
-    def shutdown(self, *a, **k): pass
-    def status(self): return {"state": "off", "addresses": []}
-
-
-class NoBroadcast:
-    def start(self): return True
-    def stop(self): pass
-    def status(self): return {"state": "off", "port": 0}
-
-
 def server(port: int = 5510):
     s = Settings({"comandas.enabled": True, "comandas.port": port})
-    return cs.ComandaServer(None, None, None, s, advertiser=NoAdv(),
-                            broadcast=NoBroadcast()), s
+    return cs.ComandaServer(None, None, None, s), s
 
 
 def occupy(port: int) -> socket.socket:
@@ -92,32 +77,38 @@ def occupy(port: int) -> socket.socket:
 
 
 def main() -> int:
-    # ---------------- 1-2: IP reales ----------------
+    # ---------------- 1-2: IP de esta PC ----------------
     t0 = time.perf_counter()
     raw, source = netinfo.collect_raw()
+    route = netinfo.route_ipv4()
     elapsed = time.perf_counter() - t0
-    primary = netinfo.route_primary_ipv4()
-    real, discarded = netinfo.select(raw, primary)
-    note(f"fuente={source} ({elapsed * 1000:.0f} ms), {len(raw)} IPv4, ruta={primary}")
+    found = netinfo.choose(raw, route)
+    note(f"fuente={source} ({elapsed * 1000:.0f} ms), {len(raw)} IPv4, ruta={route}")
     for r in raw:
         print(f"leido: {r.alias!r} | {r.description!r} | {r.ip}/{r.prefix} tipo={r.if_type} "
-             f"activo={r.up} puerta={r.has_gateway} metrica={r.metric}")
-    for a in real:
-        note(f"IP REAL: {a.ip} {a.kind_label} ({a.adapter_alias}) puerta="
+              f"activo={r.up} puerta={r.has_gateway} metrica={r.metric}")
+    for a in found:
+        note(f"IP: {a.ip} {a.kind_label} ({a.adapter_alias}) puerta="
              f"{a.has_default_gateway} metrica={a.route_metric}"
-             + (" PRINCIPAL" if a.primary else "") + (" [puenteada]" if a.bridged else ""))
-    for d in discarded:
-        note(f"descartado: {d['adapter']} {d['ip']} - {d['reason']}")
+             + (" PRINCIPAL" if a.primary else "") + (" [ruta]" if a.in_route else "")
+             + (f" AVISO: {a.warning}" if a.warning else ""))
     if sys.platform.startswith("win"):
-        check("lee con GetAdaptersAddresses (ctypes)", source == "GetAdaptersAddresses", source)
-        check("detecta el loopback y lo descarta",
-              any(d["ip"].startswith("127.") for d in discarded))
+        check("lee con GetAdaptersAddresses (ctypes)", source.startswith("GetAdaptersAddresses"),
+              source)
+        check("el loopback se lee y no se ofrece",
+              any(r.ip.startswith("127.") for r in raw)
+              and not any(a.ip.startswith("127.") for a in found))
     check("lectura rápida (< 2 s)", elapsed < 2.0, f"{elapsed:.2f}s")
-    for a in real:
-        check(f"{a.ip}: IPv4 privada válida", not netinfo.ip_discard_reason(a.ip))
-        check(f"{a.ip}: no es virtual (salvo puente con puerta de enlace)",
-              a.bridged or not netinfo.virtual_reason(a.adapter_alias, a.description))
-    check("hay al menos una IP real en el runner", bool(real))
+    check("hay una IP para mostrar en el panel", bool(found))
+    if found:
+        main_ip = found[0]
+        check("la principal es la de la ruta del sistema",
+              not route or main_ip.in_route, f"{main_ip.ip} / ruta {route}")
+        check("la principal no es virtual ni APIPA", not main_ip.warning, main_ip.warning)
+        flags = [bool(a.warning) for a in found]
+        check("las virtuales (vEthernet nat, WSL…) van detrás", flags == sorted(flags),
+              ", ".join(a.ip for a in found))
+        check("primary_ip() coincide", netinfo.primary_ip() == main_ip.ip)
 
     # ---------------- 3: puertos ----------------
     blockers = []

@@ -675,14 +675,14 @@ C.Page {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "Normal: 5510. Si otro programa lo ocupa, se usa solo " +
-                                      "el siguiente libre (5511–5515)."
+                                text: "Normal: 5510. Si otro programa lo ocupa, se usa el " +
+                                      "siguiente libre (5511–5515) y se avisa abajo."
                                 font.pixelSize: 11; color: T.textSec
                                 wrapMode: Text.WordWrap
                             }
                         }
 
-                        // ---- Conexión con el teléfono: SOLO IP reales ----
+                        // ---- Conexión con el teléfono: IP y puerto para escribir en la APK ----
                         PhoneConnectionPanel {}
 
                         RowLayout {
@@ -707,147 +707,12 @@ C.Page {
                             }
                         }
 
-                        // ---------- detección automática (mDNS / DNS-SD) ----------
-                        Rectangle {
-                            id: discoveryBox
-                            objectName: "discoveryBox"
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: discoveryCol.implicitHeight + 24
-                            radius: Theme.buttonRadius
-                            color: T.subtle
-                            border.width: 1
-                            border.color: T.border
-                            property var st: Comandas.networkCfg.discovery || ({})
-                            readonly property bool ok: st.state === "published"
-                            readonly property bool warn: st.state === "error" || st.state === "unavailable"
-                                                         || st.state === "no_network"
-                            // el anuncio tarda 1–2 s y la red puede cambiar: refresco ligero
-                            Timer {
-                                interval: 3000
-                                repeat: true
-                                running: discoveryBox.visible && Comandas.networkCfg.running
-                                triggeredOnStart: true
-                                onTriggered: discoveryBox.st = Comandas.discovery_status()
-                            }
-                            ColumnLayout {
-                                id: discoveryCol
-                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-                                spacing: 8
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 10
-                                    Icon { name: "radar"; size: 18; color: T.accent }
-                                    Text { text: "Detección automática en la red"
-                                           font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
-                                    Item { Layout.fillWidth: true }
-                                    Toggle {
-                                        id: discoveryToggle
-                                        objectName: "discoveryToggle"
-                                        checked: !!Comandas.networkCfg.discovery_enabled
-                                        onToggled: {
-                                            var r = Comandas.set_discovery(checked, discoveryName.text)
-                                            Bridge.notify("Detección automática", r.message || "",
-                                                          r.ok ? "success" : "error")
-                                        }
-                                    }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 10
-                                    Text { text: "Nombre que verá la APK:"; font.pixelSize: 12; color: T.textSec }
-                                    Text { text: "Restaurant Pro -"; font.pixelSize: 13; color: T.text }
-                                    Field {
-                                        id: discoveryName
-                                        objectName: "discoveryName"
-                                        Layout.preferredWidth: 180
-                                        text: Comandas.networkCfg.discovery_name || ""
-                                        placeholderOverride: Comandas.networkCfg.discovery_default_name || ""
-                                        maximumLength: 40
-                                        enabled: discoveryToggle.checked
-                                        onEditingFinished: {
-                                            if (text.trim() !== (Comandas.networkCfg.discovery_name || "")) {
-                                                var r = Comandas.set_discovery(discoveryToggle.checked, text)
-                                                Bridge.notify("Detección automática", r.message || "",
-                                                              r.ok ? "success" : "error")
-                                            }
-                                        }
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: "Vacío = nombre de esta PC (" +
-                                              (Comandas.networkCfg.discovery_default_name || "") +
-                                              "). Usa un nombre distinto en cada PC (Caja, Barra…)."
-                                        font.pixelSize: 11; color: T.textSec
-                                        wrapMode: Text.WordWrap
-                                    }
-                                }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-                                    Icon {
-                                        name: discoveryBox.ok ? "circle-check"
-                                            : discoveryBox.warn ? "triangle-alert" : "circle-minus"
-                                        size: 14
-                                        color: discoveryBox.ok ? T.success
-                                             : discoveryBox.warn ? T.warning : T.textMuted
-                                        Layout.alignment: Qt.AlignTop
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: !Comandas.networkCfg.running
-                                              ? "El servidor de comandas está apagado: no se anuncia."
-                                              : (discoveryBox.st.message || "Preparando anuncio…")
-                                        font.pixelSize: 12
-                                        color: discoveryBox.ok ? T.successText
-                                             : discoveryBox.warn ? T.warningText : T.textSec
-                                        wrapMode: Text.WordWrap
-                                    }
-                                }
-                                // ---- Broadcast UDP (respaldo para PC por cable) ----
-                                RowLayout {
-                                    objectName: "broadcastRow"
-                                    Layout.fillWidth: true
-                                    visible: Comandas.networkCfg.running
-                                    spacing: 6
-                                    property var bst: Comandas.networkCfg.broadcast || ({})
-                                    Icon {
-                                        name: parent.bst.state === "listening" ? "circle-check"
-                                            : parent.bst.state === "error" ? "triangle-alert" : "circle-minus"
-                                        size: 14
-                                        color: parent.bst.state === "listening" ? T.success
-                                             : parent.bst.state === "error" ? T.warning : T.textMuted
-                                        Layout.alignment: Qt.AlignTop
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: parent.bst.state === "listening"
-                                              ? "También responde a la búsqueda por broadcast (UDP " +
-                                                (parent.bst.port || 5510) + "): la APK encuentra la PC " +
-                                                "aunque esté por cable y el router no pase mDNS."
-                                              : (parent.bst.message || "Búsqueda por broadcast detenida.")
-                                        font.pixelSize: 12
-                                        color: parent.bst.state === "listening" ? T.successText
-                                             : parent.bst.state === "error" ? T.warningText : T.textSec
-                                        wrapMode: Text.WordWrap
-                                    }
-                                }
-                                CheckBox {
-                                    visible: !!Comandas.firewall.supported
-                                    font.pixelSize: 12
-                                    checked: !!Comandas.firewall.prompt
-                                    text: "Preguntar al iniciar si el firewall bloquea la APK"
-                                    onToggled: Comandas.set_firewall_prompt(checked)
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "La APK encuentra esta PC sin escribir la IP cuando ambos están " +
-                                          "en la misma red. Es solo un aviso en la red: no verifica la " +
-                                          "identidad de la PC y el inicio de sesión con usuario y PIN " +
-                                          "sigue igual. Si la red lo bloquea, conecta por IP y puerto."
-                                    font.pixelSize: 11; color: T.textSec
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
+                        CheckBox {
+                            visible: !!Comandas.firewall.supported
+                            font.pixelSize: 12
+                            checked: !!Comandas.firewall.prompt
+                            text: "Preguntar al iniciar si el firewall bloquea la APK"
+                            onToggled: Comandas.set_firewall_prompt(checked)
                         }
 
                         // ---------- dispositivos APK conectados ----------

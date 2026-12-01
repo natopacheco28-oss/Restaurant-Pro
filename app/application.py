@@ -188,8 +188,8 @@ def build_context() -> None:
 
 
 def shutdown_network() -> None:
-    """Al cerrar: retira el anuncio mDNS (paquetes de despedida) y detiene
-    el servidor de comandas. Nunca impide el cierre del programa."""
+    """Al cerrar: detiene el servidor de comandas (libera el puerto).
+    Nunca impide el cierre del programa."""
     from app.context import ctx
 
     server = getattr(ctx, "comanda_server", None)
@@ -197,7 +197,7 @@ def shutdown_network() -> None:
         return
     try:
         server.shutdown()
-        log.info("Servidor de comandas detenido y anuncio mDNS retirado.")
+        log.info("Servidor de comandas detenido.")
     except Exception as exc:  # noqa: BLE001
         log.warning("Cierre del servidor de comandas: %s", exc)
 

@@ -1,4 +1,4 @@
-"""Reglas del Firewall de Windows para la APK (comandas TCP + detección).
+"""Reglas del Firewall de Windows para la APK (conexión manual por IP y puerto).
 
 NUNCA se aplican en silencio: las crea el INSTALADOR (que ya corre como
 administrador, casilla «Permitir que los teléfonos se conecten a esta PC»)
@@ -10,10 +10,11 @@ Reglas (entrantes, perfiles Privado y Público, solo desde la RED LOCAL:
 con ``netsh advfirewall`` y los MISMOS comandos los usa el instalador:
     * «Restaurant Pro»            el programa (RestaurantePro.exe)
     * «Restaurant Pro TCP»        TCP 5510-5515 (puerto normal + alternos)
-    * «Restaurant Pro mDNS»       UDP 5353 (detección automática)
-    * «Restaurant Pro broadcast»  UDP 5510 (detección por broadcast)
     * «Restaurant Pro TCP <n>»    solo si se eligió a mano un puerto fuera
                                   de 5510-5515
+Ya no hay detección automática: las reglas «Restaurant Pro mDNS» (UDP 5353)
+y «Restaurant Pro broadcast» (UDP 5510) de la versión anterior se BORRAN al
+configurar y al desinstalar.
 Además, si Windows guardó reglas de BLOQUEO para este programa (por pulsar
 «Cancelar» en su aviso la primera vez) se DESACTIVAN (no se borran), porque
 un bloqueo gana a cualquier permiso. Las reglas de versiones anteriores
@@ -40,12 +41,12 @@ from typing import Any, Callable, Optional
 
 RULE_PROGRAM = "Restaurant Pro"
 RULE_TCP = "Restaurant Pro TCP"
+# Reglas de la versión con detección automática: solo se borran.
 RULE_MDNS = "Restaurant Pro mDNS"
 RULE_BROADCAST = "Restaurant Pro broadcast"
+OBSOLETE_RULES = (RULE_MDNS, RULE_BROADCAST)
 TCP_RANGE = (5510, 5515)
 TCP_RANGE_TEXT = f"{TCP_RANGE[0]}-{TCP_RANGE[1]}"
-MDNS_PORT = 5353
-BROADCAST_PORT = 5510
 PROFILES = "private,public"
 # Solo equipos de la red local pueden conectarse (nunca desde internet).
 REMOTE_ADDRESSES = ("LocalSubnet", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
@@ -106,9 +107,6 @@ def netsh_add_args(program: str, port: Optional[int] = None,
     cmds = [
         base + [f"name={RULE_PROGRAM}", f"program={program}"] + common,
         base + [f"name={RULE_TCP}", "protocol=TCP", f"localport={TCP_RANGE_TEXT}"] + common,
-        base + [f"name={RULE_MDNS}", "protocol=UDP", f"localport={MDNS_PORT}"] + common,
-        base + [f"name={RULE_BROADCAST}", "protocol=UDP",
-                f"localport={BROADCAST_PORT}"] + common,
     ]
     if port is not None and not port_in_range(port):
         cmds.append(base + [f"name={tcp_rule_name(port)}", "protocol=TCP",
@@ -117,7 +115,8 @@ def netsh_add_args(program: str, port: Optional[int] = None,
 
 
 def netsh_delete_args(port: Optional[int] = None) -> list[list[str]]:
-    names = [RULE_PROGRAM, RULE_TCP, RULE_MDNS, RULE_BROADCAST]
+    """Borra las reglas actuales y las obsoletas (mDNS/broadcast)."""
+    names = [RULE_PROGRAM, RULE_TCP, *OBSOLETE_RULES]
     if port is not None and not port_in_range(port):
         names.append(tcp_rule_name(port))
     return [["advfirewall", "firewall", "delete", "rule", f"name={n}"] for n in names]
@@ -141,7 +140,7 @@ def netsh_command_line(args: list[str]) -> str:
 # ----------------------------------------------------------------------
 
 def _rule_names(port: int) -> list[str]:
-    names = [RULE_PROGRAM, RULE_TCP, RULE_MDNS, RULE_BROADCAST]
+    names = [RULE_PROGRAM, RULE_TCP]
     if not port_in_range(port):
         names.append(tcp_rule_name(port))
     return names
@@ -230,8 +229,6 @@ def evaluate(raw: dict, port: int, program: Optional[str] = None) -> dict:
         tcp_ok = range_ok
     else:
         tcp_ok = rule_ok(tcp_rule_name(port), str(int(port)))
-    mdns_ok = rule_ok(RULE_MDNS, str(MDNS_PORT))
-    bcast_ok = rule_ok(RULE_BROADCAST, str(BROADCAST_PORT))
     blocks = int(raw.get("blocks") or 0)
     public = category.lower() == "public"
     problems: list[str] = []
@@ -239,20 +236,16 @@ def evaluate(raw: dict, port: int, program: Optional[str] = None) -> dict:
         problems.append("falta permitir el programa")
     if not tcp_ok:
         problems.append(f"falta permitir TCP {int(port)} (comandas)")
-    if not mdns_ok:
-        problems.append("falta permitir UDP 5353 (detección mDNS)")
-    if not bcast_ok:
-        problems.append(f"falta permitir UDP {BROADCAST_PORT} (detección por broadcast)")
     if blocks:
         problems.append(f"Windows tiene {blocks} regla(s) que BLOQUEAN este programa")
-    ok = program_ok and tcp_ok and mdns_ok and bcast_ok and not blocks
+    ok = program_ok and tcp_ok and not blocks
     if ok:
-        message = (f"Firewall listo: Restaurant Pro, TCP {int(port)}, UDP 5353 y "
-                   f"UDP {BROADCAST_PORT} permitidos desde la red local.")
+        message = (f"Firewall listo: Restaurant Pro y TCP {int(port)} permitidos desde "
+                   "la red local.")
     else:
         message = "Firewall: " + "; ".join(problems) + "."
     return {"supported": True, "checked": True, "ok": ok, "program": program_ok,
-            "tcp": tcp_ok, "mdns": mdns_ok, "broadcast": bcast_ok, "blocks": blocks,
+            "tcp": tcp_ok, "blocks": blocks,
             "category": category,
             "categoryLabel": CATEGORY_LABELS.get(category.lower(), ""),
             "public": public, "port": int(port), "message": message}
@@ -455,10 +448,9 @@ def apply_rules(port: int, ip: str = "", make_private: bool = False,
         if private:
             extra.append("la red quedó como «Privada»")
         return {"ok": True, "unblocked": unblocked, "private": private,
-                "message": (f"Firewall configurado: Restaurant Pro, TCP {int(port)}, "
-                            f"UDP 5353 y UDP {BROADCAST_PORT} permitidos desde la red "
-                            "local" + (" (" + "; ".join(extra) + ")" if extra else "")
-                            + ".")}
+                "message": (f"Firewall configurado: Restaurant Pro y TCP {int(port)} "
+                            "permitidos desde la red local"
+                            + (" (" + "; ".join(extra) + ")" if extra else "") + ".")}
     detail = text[6:] if text.startswith("ERROR") else (text or f"código {code}")
     return {"ok": False, "message": f"No se pudo configurar el firewall: {detail}"}
 

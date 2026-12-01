@@ -56,12 +56,8 @@ hiddenimports = [
     "PySide6.QtQuickControls2",
     "PySide6.QtCharts",
 ]
-# zeroconf (mDNS) trae submódulos compilados con Cython que se importan
-# entre sí desde código nativo: PyInstaller no los ve todos por análisis.
-from PyInstaller.utils.hooks import collect_submodules  # noqa: E402
-
-hiddenimports += collect_submodules("zeroconf") + ["ifaddr", "app.core.network.broadcast",
-                                                 "app.core.network.netinfo"]
+# Detección de la IP de la PC (se importa de forma diferida).
+hiddenimports += ["app.core.network.netinfo"]
 if WIN:
     hiddenimports += [
         "win32print",

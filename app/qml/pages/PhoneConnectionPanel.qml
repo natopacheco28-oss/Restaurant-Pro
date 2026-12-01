@@ -4,11 +4,10 @@ import QtQuick.Layouts
 import Theme
 import "../components"
 
-/* «Conexión con el teléfono»: la IP REAL de esta PC (WiFi o Ethernet) en
-   grande, las otras direcciones reales plegadas y un semáforo de lo que
-   puede impedir que el teléfono la encuentre. Nunca muestra IP de
-   adaptadores virtuales (WSL, Hyper-V, VPN…): ni siquiera llegan aquí.
-   Se actualiza solo cada 5 s (cambio de WiFi, cable, IP nueva). */
+/* «Conexión con el teléfono»: la IP de ESTA PC y el puerto, en grande,
+   para escribirlos a mano en la APK (no hay detección automática). Debajo,
+   otras direcciones por si la principal no conecta, y un semáforo de lo que
+   puede bloquear al teléfono. Se actualiza solo cada 5 s. */
 Rectangle {
     id: panel
     objectName: "phonePanel"
@@ -20,9 +19,7 @@ Rectangle {
     border.color: T.border
 
     property var cfg: Comandas.networkCfg
-    property var disc: cfg.discovery || ({})
     property var fwSt: Comandas.firewall
-    property bool showOthers: false
     readonly property var others: (cfg.addresses || []).slice(1)
     readonly property string prefix: {
         var p = String(cfg.ip || "").split(".")
@@ -87,46 +84,65 @@ Rectangle {
             }
         }
 
-        // ---- la IP principal, grande ----
-        ColumnLayout {
+        // ---- lo que se escribe en la APK, grande ----
+        Text {
             visible: !!panel.cfg.has_network
             Layout.fillWidth: true
-            spacing: 2
-            Text {
-                objectName: "phoneMainIp"
-                Layout.fillWidth: true
-                text: (panel.cfg.ip || "") + " : " + (panel.cfg.port || 5510)
-                font.pixelSize: 30
-                font.weight: Font.DemiBold
-                color: T.text
-            }
-            RowLayout {
-                spacing: 8
-                Text {
-                    text: "(" + (panel.cfg.kindLabel || "Red") + ")"
-                    font.pixelSize: 13; color: T.textSec
-                }
-                StatusBadge {
-                    visible: !!panel.cfg.ip_confirmed
-                    text: "Verificada: un teléfono ya se conectó"
-                    kind: "success"
-                }
-            }
+            text: "Escribe estos datos en la APK (conexión manual):"
+            font.pixelSize: 12; color: T.textSec
         }
-        Banner {
-            visible: !panel.cfg.has_network
-            kind: "warning"
-            text: "Esta PC no está conectada al WiFi o cable del restaurante."
+        RowLayout {
+            visible: !!panel.cfg.has_network
+            Layout.fillWidth: true
+            spacing: 28
+            ColumnLayout {
+                spacing: 0
+                Text { text: "IP"; font.pixelSize: 11; color: T.textSec }
+                TextEdit {
+                    objectName: "phoneMainIp"
+                    text: panel.cfg.ip || ""
+                    readOnly: true
+                    selectByMouse: true
+                    font.pixelSize: 32
+                    font.weight: Font.DemiBold
+                    color: T.text
+                }
+            }
+            ColumnLayout {
+                spacing: 0
+                Text { text: "Puerto"; font.pixelSize: 11; color: T.textSec }
+                TextEdit {
+                    objectName: "phoneMainPort"
+                    text: String(panel.cfg.port || 5510)
+                    readOnly: true
+                    selectByMouse: true
+                    font.pixelSize: 32
+                    font.weight: Font.DemiBold
+                    color: T.text
+                }
+            }
+            Item { Layout.fillWidth: true }
         }
         Text {
-            objectName: "noNetworkHint"
-            visible: !panel.cfg.has_network && (panel.cfg.no_network_hint || "").length > 0
+            visible: !!panel.cfg.has_network
             Layout.fillWidth: true
-            Layout.leftMargin: 4
-            wrapMode: Text.WordWrap
-            text: panel.cfg.no_network_hint || ""
-            font.pixelSize: 12
-            color: T.textSec
+            text: "(" + (panel.cfg.kindLabel || "Red") + ")" +
+                  (panel.cfg.adapter ? "  " + panel.cfg.adapter : "")
+            font.pixelSize: 12; color: T.textSec; elide: Text.ElideRight
+        }
+        Banner {
+            objectName: "ipWarning"
+            visible: !!panel.cfg.has_network && (panel.cfg.ip_warning || "").length > 0
+            kind: "warning"
+            text: panel.cfg.ip_warning || ""
+        }
+        Banner {
+            objectName: "noNetwork"
+            visible: !panel.cfg.has_network
+            kind: "warning"
+            text: panel.cfg.network_error ||
+                  "No se encontró ninguna dirección de red en esta PC. Conecta el cable o el WiFi " +
+                  "y pulsa Actualizar."
         }
         Banner {
             objectName: "portNotice"
@@ -140,42 +156,31 @@ Rectangle {
             text: panel.cfg.start_error || ""
         }
 
-        // ---- otras direcciones reales (plegado) ----
+        // ---- otras direcciones (por si la principal no conecta) ----
         ColumnLayout {
             visible: panel.others.length > 0
             Layout.fillWidth: true
             spacing: 4
-            MouseArea {
-                objectName: "othersToggle"
+            Text {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 24
-                cursorShape: Qt.PointingHandCursor
-                onClicked: panel.showOthers = !panel.showOthers
-                RowLayout {
-                    anchors.fill: parent
-                    spacing: 6
-                    Icon { name: panel.showOthers ? "chevron-down" : "chevron-right"
-                           size: 14; color: T.textSec }
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Otras direcciones de esta PC (" + panel.others.length + ")"
-                        font.pixelSize: 12; color: T.textSec
-                    }
-                }
+                text: "Si el teléfono no conecta, prueba con otra dirección de esta PC:"
+                font.pixelSize: 12; color: T.textSec
             }
             Repeater {
-                model: panel.showOthers ? panel.others : []
+                model: panel.others
                 delegate: RowLayout {
                     objectName: "otherIpRow"
                     Layout.fillWidth: true
-                    Layout.leftMargin: 20
+                    Layout.leftMargin: 12
                     spacing: 8
                     Icon { name: modelData.kind === "wifi" ? "wifi"
                                : modelData.kind === "ethernet" ? "ethernet-port" : "network"
                            size: 14; color: T.accent }
-                    Text {
-                        text: modelData.ip + " : " + (panel.cfg.port || 5510)
-                        font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text
+                    TextEdit {
+                        text: modelData.ip
+                        readOnly: true
+                        selectByMouse: true
+                        font.pixelSize: 14; font.weight: Font.DemiBold; color: T.text
                     }
                     Text {
                         Layout.fillWidth: true
@@ -220,15 +225,6 @@ Rectangle {
             actionEnabled: !panel.fwSt.busy
             onAction: window.openFirewall(Comandas.firewall)
         }
-        StatusLine {
-            objectName: "lightMdns"
-            label: "Detección automática (mDNS)"
-            light: panel.disc.state === "published" ? "ok" : "warn"
-            value: panel.disc.state === "published"
-                   ? "Activa en " + ((panel.disc.addresses || [])[0] || "")
-                   : "No disponible (el teléfono la buscará igual por escaneo)"
-        }
-
         Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: T.border }
 
         RowLayout {
@@ -238,7 +234,8 @@ Rectangle {
             Icon { name: "info"; size: 14; color: T.textSec; Layout.alignment: Qt.AlignTop }
             Text {
                 Layout.fillWidth: true
-                text: "En el teléfono, la línea 'Este teléfono: …' debe empezar igual (" +
+                text: "El teléfono debe estar en el WiFi del mismo módem o router que esta " +
+                      "PC. En el teléfono, la línea 'Este teléfono: …' debe empezar igual (" +
                       panel.prefix + "). Si no, el teléfono está en otra red (por ejemplo, " +
                       "red de invitados)."
                 font.pixelSize: 12; color: T.textSec; wrapMode: Text.WordWrap
