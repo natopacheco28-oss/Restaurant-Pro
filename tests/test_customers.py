@@ -1,6 +1,7 @@
 """Pruebas de puntos de fidelidad: clientes, acumulación y ticket.
 
-Regla: por cada $100 de compra el cliente gana 1 punto (1 punto = $1).
+Regla por defecto: por cada $100 de compra el cliente gana 1 punto (1 punto = $1);
+ambos valores se cambian en Ajustes → Seguridad.
 La opción se enciende/apaga con `loyalty.enabled` (Ajustes → Seguridad).
 """
 from __future__ import annotations

@@ -18,6 +18,10 @@ solo para la lógica de negocio, sobre **SQLite**.
   (monto o %) y propina opcional (con % sugerido configurable).
 - Tipo de pedido: **Mesa / Para llevar / A domicilio** (con cliente).
 - Métodos de pago: **efectivo, tarjeta, transferencia**, con cálculo de cambio.
+- **«Cobrar» abre la ventana de cobro y comanda**: con los productos del
+  ticket se elige cliente (registrado o nuevo, alta automática), mesa,
+  mesero y nota; al confirmar se cobra y la comanda («Pagada · venta #…»)
+  llega a Cocina. Lo que ya se envió con «Comanda (F2)» no se repite.
 - **Apertura y cierre de caja (corte)**: fondo inicial, ventas por método de
   pago, efectivo esperado y diferencia.
 - Ticket impreso al cobrar y **reimpresión de tickets anteriores**.
@@ -31,7 +35,17 @@ solo para la lógica de negocio, sobre **SQLite**.
   precio ≥ 0, sin duplicados).
 - Las tablas y listas se actualizan al instante **sin reiniciar** el programa.
 
-### 📦 3. Inventario (almacén con 5 vistas)
+### 👥 3. Clientes y puntos de fidelidad
+- Pestaña **Clientes** (entre Catálogo y Almacén) para administrar clientes y
+  sus datos: alta/edición/baja con nombre, teléfono y notas.
+- **Puntos de fidelidad** (Configuración → Seguridad): además de activarlos
+  o apagarlos se define **cuánto vale 1 punto** en pesos y cuánto hay que
+  comprar para ganar un punto. El saldo de cada cliente se muestra en puntos
+  y en pesos (también en el ticket). Se consulta y ajusta el saldo
+  manualmente desde la ficha del cliente (historial de puntos incluido).
+- Los clientes se registran en automático al vender; aquí se gestionan a mano.
+
+### 📦 4. Inventario (almacén con 5 vistas)
 - **Insumos**: unidad, stock, mínimo, **ideal de reposición**, costo,
   proveedor e insignias de estado (Normal / Bajo / Agotado).
 - **Kardex inmutable**: fecha/hora, insumo, tipo (entrada, salida, merma o
@@ -66,7 +80,7 @@ solo para la lógica de negocio, sobre **SQLite**.
 - Opcional: **notificación de Windows (bandeja)** si el programa está
   minimizado.
 
-### 📊 4. Estadísticas
+### 📊 5. Estadísticas
 - Ventas por día/semana/mes con filtro por **rango de fechas** (preajustes o
   fechas personalizadas).
 - Productos más vendidos, ventas por método de pago, **ticket promedio** y
@@ -78,6 +92,14 @@ solo para la lógica de negocio, sobre **SQLite**.
 - **Exportar a Excel** (multi-hoja) **o CSV**.
 
 ### 🔐 Seguridad — clave maestra
+- **Inicio de sesión del programa — «Recordar usuario y clave en esta PC»**:
+  al escribir usuario y clave aparece la casilla; si se marca, al abrir de
+  nuevo el programa el usuario ya está puesto y solo se pulsa **Entrar**. La
+  clave no se guarda: se guarda un token firmado que deja de valer si cambia
+  la clave del negocio o si el programa se copia a otra PC. Desmarcar la
+  casilla y entrar hace que la PC lo olvide. El usuario maestro del
+  desarrollador no se recuerda. Mientras esté recordado, cualquiera que use
+  esta PC puede entrar: no activarlo en una PC compartida.
 - Se configura en el **primer arranque** con un asistente de bienvenida
   (pedir y confirmar clave, entrada oculta).
 - Se guarda **solo como hash PBKDF2-HMAC-SHA256 con sal** (200 000
@@ -85,12 +107,20 @@ solo para la lógica de negocio, sobre **SQLite**.
 - Para **editar Catálogo o Inventario** se pide la clave **una sola vez por
   sesión**, con indicador visible de «modo edición activo» y botón para
   bloquear de nuevo. Se bloquea automáticamente al cerrar el programa.
-- Menú **oculto con `Ctrl+P`** (sin botón visible que lo delate) con dos
-  opciones: cambiar la clave maestra y **borrar base de datos y órdenes** —
-  reinicia ventas, órdenes, sesiones de caja, kardex, lotes, listas de
-  compras y alertas atendidas (el stock vuelve a 0), conservando catálogo,
-  insumos y ajustes. Pide escribir «BORRAR» para confirmar y crea un
-  **respaldo de seguridad** antes de eliminar.
+- Menú **oculto con `Ctrl+P`** (sin botón visible que lo delate): pide la
+  **clave maestra** (modo edición) y, al desbloquear, abre el menú de
+  mantenimiento con tres opciones:
+  - **Cambiar la clave maestra** (la opción que ya existía).
+  - **Restablecer TODO el software** («dejar desde cero»): borra menú/catálogo,
+    clientes y puntos, personal de la APK, comandas, ventas, caja, inventario,
+    compras y los datos del negocio; **borra la clave maestra** (edición) para
+    dejarla desde cero y **conserva el inicio de sesión** (licencia) para
+    seguir entrando con el usuario ya creado. Pide escribir «REINICIAR» para
+    confirmar y crea un **respaldo de seguridad** antes de eliminar.
+  - **Reinicio parcial de datos operativos** (escribir «BORRAR»): reinicia
+    ventas, órdenes, sesiones de caja, kardex, lotes, listas de compras y
+    alertas atendidas (el stock vuelve a 0), conservando catálogo, insumos y
+    ajustes.
 - Límite de intentos fallidos con **retraso progresivo** (1s → 2s → 4s… máx 60s).
 
 > ¿Olvidaste la clave? No existe recuperación automática (por diseño). Para
@@ -138,6 +168,46 @@ solo para la lógica de negocio, sobre **SQLite**.
   (#2563EB en claro / #3B82F6 en oscuro) aplicada de forma consistente en
   botones, tablas, formularios, gráficas y modales de la interfaz QML.
 - Datos y respaldos (carpeta configurable, respaldar/restaurar, abrir carpeta).
+
+### 📱 APK de meseros y cocina (Restaurant Pro Móvil 1.1)
+- **Fotos del menú en la APK**: la foto que se asigna a cada producto en el
+  Catálogo se copia a `data/imgs/productos/` y la APK recibe su miniatura
+  (`image_available` en `menu` + acción `product_image`: JPEG ≤ 512 px,
+  ≤ 56 000 caracteres Base64). Sin foto, la APK muestra una imagen genérica.
+- **Usuario eliminado**: la APK consulta `user_status` cada ~15 s; si el
+  usuario se eliminó en **Ajustes → Personal**, recibe `registered:false` y
+  cierra la sesión. Al eliminarlo se borran, en una transacción, **solo las
+  comandas que él creó desde la APK** (no las de otros, ni las creadas en la
+  PC, ni las que cocina solo atendió, ni las ventas).
+- **Restablecer datos de un usuario** (`reset_user_data`, desde la APK con
+  el PIN de desarrollador): borra solo sus comandas propias y conserva la
+  cuenta. Es seguro reintentarlo.
+- **Cocina siempre sincronizada**: `comandas` con `since_id:0` devuelve
+  todas las comandas activas para retirar las borradas y reflejar cambios.
+- Todas las respuestas caben en **64 KiB** (límite de la APK).
+- **Conexión manual (sin detección automática)**: la PC detecta su propia
+  IP (la de la ruta del sistema, Wi-Fi o Ethernet; los adaptadores virtuales
+  como WSL/Hyper-V/VPN van al final y con aviso) y la muestra junto al
+  puerto. El mesero escribe **IP y puerto** en la APK una vez; la APK los
+  guarda. Si la IP de la PC cambia, el panel se actualiza solo. No hay mDNS
+  ni broadcast. Detalles: [`docs/CONEXION_MANUAL.md`](docs/CONEXION_MANUAL.md).
+- **Puerto**: 5510; si otro programa lo ocupa usa 5511–5515 (en orden, sin
+  guardarlo) y avisa. Si Restaurant Pro ya está abierto, no abre un segundo
+  servidor y trae la ventana al frente.
+- **Panel «Conexión con el teléfono»** (Configuración → Cocina / Red): IP y
+  puerto grandes para escribir en la APK, otras IP de la PC, semáforo de
+  servidor, red (Privada/Pública) y firewall, con «Configurar firewall…» y
+  «Marcar como Privada…» (siempre con confirmación y aviso UAC; el firewall
+  nunca se desactiva).
+- **Firewall**: reglas `netsh` «Restaurant Pro» (programa) y «Restaurant Pro
+  TCP» 5510-5515, solo desde la red local. Las crea el instalador (casilla
+  marcada por defecto) o el programa al iniciar si faltan; las reglas UDP
+  «Restaurant Pro mDNS» y «Restaurant Pro broadcast» de versiones anteriores
+  se borran.
+- Protocolo exacto: [`docs/PROTOCOLO_APK.md`](docs/PROTOCOLO_APK.md) ·
+  riesgos y propuestas de seguridad:
+  [`docs/SEGURIDAD_APK.md`](docs/SEGURIDAD_APK.md). Para probar desde
+  cualquier PC de la red: `python scripts/comanda_client.py <IP> menu`.
 
 ### 🖨️ Impresión de tickets
 - Papel **58 mm (32 caracteres)** o **80 mm (48 caracteres)**, seleccionable.
@@ -202,8 +272,8 @@ app/
 ├── qml/                    ← INTERFAZ GRÁFICA (Qt Quick / QML)
 │   ├── Theme/              ← singleton del sistema de diseño (métricas)
 │   ├── components/         ← botones, tablas, tarjetas, KPIs, modales, toasts…
-│   └── pages/              ← MainWindow + páginas POS, Catálogo, Almacén,
-│                              Compras, Estadísticas y Ajustes (+ diálogos)
+│   └── pages/              ← MainWindow + páginas POS, Catálogo, Clientes,
+│                              Almacén, Compras, Estadísticas y Ajustes (+ diálogos)
 ├── core/
 │   ├── paths.py            ← rutas portables junto al .exe
 │   ├── settings.py         ← configuración JSON con defaults fusionados
@@ -238,10 +308,17 @@ GitHub Actions compila el ejecutable automáticamente:
 
 1. **Push a `main`** (o ejecutar manualmente el workflow *«Restaurante Pro
    (tests + EXE de Windows)»* desde la pestaña **Actions**).
-2. Al terminar, descarga el artefacto **RestaurantePro-Windows.zip** en la
-   misma ejecución del workflow.
-3. En cada **tag `v*`** (ej. `v1.0.0`) se crea además un **Release** con el
-   zip adjunto.
+2. Al terminar, descarga el artefacto **RestaurantePro-Windows** de la
+   misma ejecución: trae el **instalador** `RestaurantePro-Setup.exe` y el
+   **ZIP portable**.
+3. En cada **tag `v*`** (ej. `v1.0.0`) se crea además un **Release** con
+   los dos archivos.
+
+**Instalador (recomendado)**: `RestaurantePro-Setup.exe` pide permiso de
+administrador, instala en `C:\RestaurantePro` y, con la casilla «Permitir
+que los teléfonos se conecten a esta PC» (marcada por defecto), crea las
+reglas del firewall. El desinstalador las quita. Se compila con Inno Setup
+desde `installer/RestaurantePro.iss`.
 
 El zip contiene la carpeta portable:
 

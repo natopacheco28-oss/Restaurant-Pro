@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /*
@@ -10,7 +11,7 @@ import "../components"
  */
 C.Page {
     id: page
-    padding: 16
+    padding: Theme.pageMargin
     background: null
 
     property int innerTab: 0
@@ -24,7 +25,7 @@ C.Page {
     }
 
     // casilla ligada a un ajuste (carga inicial + guardado al alternar)
-    component SettingCheck: C.CheckBox {
+    component SettingCheck: CheckBox {
         property string settingKey: ""
         enabled: Security.unlocked
         font.pixelSize: 12
@@ -34,15 +35,15 @@ C.Page {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.cardGap
 
         SectionHeader {
             Layout.fillWidth: true
-            title: "Ajustes"
-            subtitle: "Restaurante, ticket, impresión y respaldos"
+            title: "Configuración"
+            subtitle: "Datos del negocio, ticket, almacén, seguridad, personal y red"
             AppButton {
-                variant: "ghost"
-                iconText: "🖨"
+                variant: "secondary"
+                iconName: "printer"
                 text: "Imprimir ticket de prueba"
                 onClicked: {
                     var r = SettingsCtl.test_print()
@@ -52,18 +53,15 @@ C.Page {
             }
         }
 
-        RowLayout {
+        TabBar {
+            objectName: "settingsTabs"
             Layout.fillWidth: true
-            spacing: 4
-            Repeater {
-                model: ["Restaurante", "Ticket", "Almacén", "Seguridad",
-                        "Personal", "Cocina / Red", "Respaldos", "Acerca de"]
-                delegate: AppButton {
-                    variant: page.innerTab === index ? "primary" : "subtle"
-                    text: modelData
-                    onClicked: page.innerTab = index
-                }
-            }
+            currentIndex: page.innerTab
+            onActivated: function (i) { page.innerTab = i }
+            tabs: [{ text: "Restaurante", icon: "store" }, { text: "Ticket", icon: "receipt" },
+                   { text: "Almacén", icon: "warehouse" }, { text: "Seguridad", icon: "shield-check" },
+                   { text: "Personal", icon: "id-card" }, { text: "Cocina / Red", icon: "wifi" },
+                   { text: "Respaldos", icon: "database-backup" }, { text: "Acerca de", icon: "info" }]
         }
 
         StackLayout {
@@ -176,14 +174,14 @@ C.Page {
                             RowLayout {
                                 spacing: 8
                                 AppButton {
-                                    variant: "ghost"
-                                    iconText: "🖼"
+                                    variant: "secondary"
+                                    iconName: "image"
                                     text: "Elegir logo…"
                                     onClicked: logoFileDialog.open()
                                 }
                                 AppButton {
-                                    variant: "ghost"
-                                    iconText: "✕"
+                                    variant: "secondary"
+                                    iconName: "x"
                                     text: "Quitar logo"
                                     enabled: Bridge.logoUrl.length > 0
                                     onClicked: Bridge.clear_logo()
@@ -208,6 +206,7 @@ C.Page {
                         color: T.textSec
                         wrapMode: Text.WordWrap
                     }
+                    Item { Layout.fillHeight: true }  // evita que las filas se separen
                 }
             }
 
@@ -334,6 +333,7 @@ C.Page {
                         SettingCheck { id: drawerCheck; settingKey: "ticket.open_drawer"
                                        text: "Abrir cajón" }
                     }
+                    Item { Layout.fillHeight: true }  // evita que las filas se separen
                 }
             }
 
@@ -378,6 +378,7 @@ C.Page {
                                     onEditingFinished: SettingsCtl.set("inventory.alert_interval_min", Number(text || 0)) }
                         }
                     }
+                    Item { Layout.fillHeight: true }  // evita que las filas se separen
                 }
             }
 
@@ -407,7 +408,7 @@ C.Page {
                                                          : lockDialog.open()
                         }
                         AppButton {
-                            variant: "ghost"
+                            variant: "secondary"
                             text: "Cambiar clave maestra…"
                             enabled: Security.unlocked
                             onClicked: changePwDialog.open()
@@ -429,10 +430,9 @@ C.Page {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Por cada $100 de compra el cliente gana 1 punto " +
-                              "(1 punto = $1). El cliente se registra en " +
-                              "automático al crear la comanda o al cobrar; el " +
-                              "ticket muestra cuántos puntos ganó y su balance."
+                        text: "El cliente se registra en automático al crear la " +
+                              "comanda o al cobrar; el ticket muestra cuántos " +
+                              "puntos ganó, su balance y cuánto valen."
                         font.pixelSize: 12
                         color: T.textSec
                         wrapMode: Text.WordWrap
@@ -448,7 +448,7 @@ C.Page {
                                 var nuevo = !loyaltyToggle.on
                                 SettingsCtl.set("loyalty.enabled", nuevo)
                                 Bridge.notify("Puntos de fidelidad",
-                                    nuevo ? "Activado: cada $100 de compra = 1 punto ($1)."
+                                    nuevo ? "Activado: los clientes acumulan puntos."
                                           : "Desactivado: no se acumulan puntos.",
                                     "success")
                             }
@@ -461,6 +461,60 @@ C.Page {
                             color: SettingsCtl.loyaltyEnabled ? T.success : T.textSec
                         }
                     }
+
+                    // Valor del punto (y cuánto hay que comprar para ganar uno)
+                    GridLayout {
+                        id: loyaltyRules
+                        columns: 3
+                        columnSpacing: 10
+                        rowSpacing: 8
+
+                        function fmt(v, decimals) {
+                            var n = Number(v)
+                            return (Math.round(n) === n && decimals === 0) ? String(n) : n.toFixed(2)
+                        }
+
+                        Text { text: "Valor de 1 punto:"; font.pixelSize: 13; color: T.text }
+                        Field {
+                            id: pointValueField
+                            objectName: "pointValueField"
+                            Layout.preferredWidth: 110
+                            iconName: "dollar-sign"
+                            text: loyaltyRules.fmt(SettingsCtl.loyaltyPointValue, 2)
+                            validator: RegularExpressionValidator { regularExpression: /^\d{0,6}([.,]\d{0,2})?$/ }
+                            onAccepted: loyaltySave.clicked()
+                        }
+                        Text { text: "pesos"; font.pixelSize: 12; color: T.textSec }
+
+                        Text { text: "Compra para ganar 1 punto:"; font.pixelSize: 13; color: T.text }
+                        Field {
+                            id: pesosPerPointField
+                            objectName: "pesosPerPointField"
+                            Layout.preferredWidth: 110
+                            iconName: "dollar-sign"
+                            text: loyaltyRules.fmt(SettingsCtl.loyaltyPesosPerPoint, 0)
+                            validator: RegularExpressionValidator { regularExpression: /^\d{0,7}([.,]\d{0,2})?$/ }
+                            onAccepted: loyaltySave.clicked()
+                        }
+                        Text { text: "pesos"; font.pixelSize: 12; color: T.textSec }
+                    }
+                    AppButton {
+                        id: loyaltySave
+                        objectName: "loyaltySave"
+                        variant: "secondary"
+                        text: "Guardar valor del punto"
+                        onClicked: {
+                            var r = SettingsCtl.set_loyalty_rules(pesosPerPointField.text,
+                                                                  pointValueField.text)
+                            Bridge.notify("Puntos de fidelidad", r.message || "",
+                                          r.ok ? "success" : "error")
+                            if (r.ok) {
+                                pointValueField.text = loyaltyRules.fmt(r.point_value, 2)
+                                pesosPerPointField.text = loyaltyRules.fmt(r.pesos_per_point, 0)
+                            }
+                        }
+                    }
+                    Item { Layout.fillHeight: true }  // evita que las filas se separen
                 }
             }
 
@@ -603,259 +657,269 @@ C.Page {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 title: "Cocina / Red — comandas de meseros"
-                ColumnLayout {
+                // Contenido desplazable: en ventanas bajas no se sale de la tarjeta
+                Flickable {
+                    id: netFlick
                     anchors.fill: parent
-                    spacing: 12
+                    clip: true
+                    contentWidth: width
+                    contentHeight: netCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    C.ScrollBar.vertical: C.ScrollBar { policy: C.ScrollBar.AsNeeded }
+                    ColumnLayout {
+                        id: netCol
+                        width: netFlick.width - (netFlick.contentHeight > netFlick.height ? 12 : 0)
+                        spacing: 12
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: "La APK inicia sesión con los usuarios que creas " +
-                              "en Ajustes → Personal: los meseros envían sus " +
-                              "comandas y cocina recibe las órdenes. Funciona " +
-                              "por WiFi o Ethernet (usa la IP de la red a la " +
-                              "que esté conectada la tablet)."
-                        font.pixelSize: 12
-                        color: T.textSec
-                        wrapMode: Text.WordWrap
-                    }
-
-                    RowLayout {
-                        spacing: 10
-                        Text { text: "Servidor de comandas:"
-                               font.pixelSize: 13; color: T.text }
-                        AppButton {
-                            id: netToggle
-                            property bool on: Comandas.networkCfg.running
-                            text: on ? "ACTIVO — detener" : "APAGADO — activar"
-                            variant: on ? "primary" : "subtle"
-                            onClicked: {
-                                SettingsCtl.set("comandas.enabled", !on)
-                                var r = Comandas.restart_server()
-                                Bridge.notify("Cocina / Red", r.message || "",
-                                              r.ok ? "success" : "error")
-                            }
-                        }
-                        Text {
-                            text: "Pendientes ahora: " + Comandas.pendingCount
-                            font.pixelSize: 12; color: T.textSec
-                        }
-                    }
-
-                    RowLayout {
-                        spacing: 10
-                        Text { text: "Puerto:"
-                               font.pixelSize: 13; color: T.text }
-                        Field {
-                            id: portField
-                            Layout.preferredWidth: 100
-                            text: String(Comandas.networkCfg.port)
-                            validator: IntValidator { bottom: 1024; top: 65535 }
-                            onEditingFinished: {
-                                SettingsCtl.set("comandas.port",
-                                                parseInt(text || "5510"))
-                                Comandas.restart_server()
-                            }
-                        }
-                        Text { text: "IPs de este PC (Ethernet/WiFi):"
-                               font.pixelSize: 13; color: T.text }
-                        Text {
-                            text: {
-                                var ips = Comandas.networkCfg.ips
-                                return (ips && ips.length > 0)
-                                        ? ips.join("   ·   ")
-                                        : String(Comandas.networkCfg.ip)
-                            }
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
-                            color: T.accent
-                        }
-                    }
-
-                    RowLayout {
-                        spacing: 10
-                        Text { text: "PIN de seguridad (opcional):"
-                               font.pixelSize: 13; color: T.text }
-                        Field {
-                            id: tokenField
-                            Layout.preferredWidth: 220
-                            text: Comandas.networkCfg.token
-                            onEditingFinished: {
-                                SettingsCtl.set("comandas.token", text.trim())
-                                Comandas.restart_server()
-                            }
-                        }
                         Text {
                             Layout.fillWidth: true
-                            text: "Si defines un PIN, la APK debe enviarlo en " +
-                                  "cada petición (\"token\")."
-                            font.pixelSize: 11; color: T.textSec
+                            text: "La APK inicia sesión con los usuarios que creas " +
+                                  "en Ajustes → Personal: los meseros envían sus " +
+                                  "comandas y cocina recibe las órdenes. Funciona " +
+                                  "por WiFi o Ethernet (usa la IP de la red a la " +
+                                  "que esté conectada la tablet)."
+                            font.pixelSize: 12
+                            color: T.textSec
                             wrapMode: Text.WordWrap
                         }
-                    }
 
-                    // ---------- dispositivos APK conectados ----------
-                    Text { text: "Dispositivos APK conectados (últimos 10 min)"
-                           font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: Comandas.devices.count === 0
-                        text: "Aún no se conecta ningún equipo. Cuando la APK " +
-                              "(Android) se abra y elija su rol, aparecerá aquí."
-                        font.pixelSize: 12; color: T.textSec
-                        wrapMode: Text.WordWrap
-                    }
-                    ListView {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(Comandas.devices.count * 26, 78)
-                        visible: Comandas.devices.count > 0
-                        clip: true
-                        model: Comandas.devices
-                        delegate: RowLayout {
-                            width: parent.width
-                            spacing: 12
-                            Text { text: model.role ? model.role.toUpperCase() : "?"
-                                   font.pixelSize: 11; font.weight: Font.DemiBold
-                                   color: model.role === "mesero" ? T.accent : T.success
-                                   Layout.preferredWidth: 70 }
-                            Text { text: model.name || "(sin nombre)"
-                                   font.pixelSize: 12; color: T.text
-                                   Layout.preferredWidth: 140 }
-                            Text { text: model.ip
-                                   font.pixelSize: 12; color: T.textSec }
-                        }
-                    }
-
-                    // ---------- mesas compartidas ----------
-                    Text { text: "Mesas del restaurante (compartidas con la APK)"
-                           font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Field {
-                            id: newTableName
-                            Layout.preferredWidth: 170
-                            placeholderOverride: "Nombre de mesa"
-                        }
-                        Field {
-                            id: newTableSeats
-                            Layout.preferredWidth: 60
-                            validator: IntValidator { bottom: 1; top: 30 }
-                            text: "4"
-                        }
-                        AppButton {
-                            iconText: "＋"
-                            text: "Agregar mesa"
-                            enabled: newTableName.text.trim().length > 0
-                            onClicked: {
-                                var r = Comandas.add_table(
-                                    newTableName.text.trim(),
-                                    parseInt(newTableSeats.text || "4"))
-                                Bridge.notify("Mesas", r.message || "",
-                                              r.ok ? "success" : "error")
-                                if (r.ok) newTableName.text = ""
+                        RowLayout {
+                            spacing: 10
+                            Text { text: "Servidor de comandas:"
+                                   font.pixelSize: 13; color: T.text }
+                            AppButton {
+                                id: netToggle
+                                property bool on: Comandas.networkCfg.running
+                                text: on ? "ACTIVO — detener" : "APAGADO — activar"
+                                variant: on ? "primary" : "subtle"
+                                onClicked: {
+                                    SettingsCtl.set("comandas.enabled", !on)
+                                    var r = Comandas.restart_server()
+                                    Bridge.notify("Cocina / Red", r.message || "",
+                                                  r.ok ? "success" : "error")
+                                }
+                            }
+                            Text {
+                                text: "Pendientes ahora: " + Comandas.pendingCount
+                                font.pixelSize: 12; color: T.textSec
                             }
                         }
+
+                        RowLayout {
+                            spacing: 10
+                            Text { text: "Puerto:"
+                                   font.pixelSize: 13; color: T.text }
+                            Field {
+                                id: portField
+                                Layout.preferredWidth: 100
+                                text: String(Comandas.networkCfg.preferred_port || 5510)
+                                validator: IntValidator { bottom: 1024; top: 65535 }
+                                onEditingFinished: {
+                                    var want = parseInt(text || "5510")
+                                    if (want === (Comandas.networkCfg.preferred_port || 5510)) return
+                                    SettingsCtl.set("comandas.port", want)
+                                    var r = Comandas.restart_server()
+                                    Bridge.notify("Cocina / Red", r.message || "",
+                                                  r.ok ? "success" : "error")
+                                    // la regla TCP depende del puerto: revisar de nuevo
+                                    if (Comandas.firewall.supported) Comandas.check_firewall()
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Normal: 5510. Si otro programa lo ocupa, se usa el " +
+                                      "siguiente libre (5511–5515) y se avisa abajo."
+                                font.pixelSize: 11; color: T.textSec
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        // ---- Conexión con el teléfono: IP y puerto para escribir en la APK ----
+                        PhoneConnectionPanel {}
+
+                        RowLayout {
+                            spacing: 10
+                            Text { text: "PIN de seguridad (opcional):"
+                                   font.pixelSize: 13; color: T.text }
+                            Field {
+                                id: tokenField
+                                Layout.preferredWidth: 220
+                                text: Comandas.networkCfg.token
+                                onEditingFinished: {
+                                    SettingsCtl.set("comandas.token", text.trim())
+                                    Comandas.restart_server()
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Si defines un PIN, la APK debe enviarlo en " +
+                                      "cada petición (\"token\")."
+                                font.pixelSize: 11; color: T.textSec
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        CheckBox {
+                            visible: !!Comandas.firewall.supported
+                            font.pixelSize: 12
+                            checked: !!Comandas.firewall.prompt
+                            text: "Preguntar al iniciar si el firewall bloquea la APK"
+                            onToggled: Comandas.set_firewall_prompt(checked)
+                        }
+
+                        // ---------- dispositivos APK conectados ----------
+                        Text { text: "Dispositivos APK conectados (últimos 2 min)"
+                               font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
                         Text {
                             Layout.fillWidth: true
-                            text: Comandas.tables.count + " mesas"
+                            visible: Comandas.devices.count === 0
+                            text: "Aún no se conecta ningún equipo. Cuando la APK " +
+                                  "(Android) se abra y elija su rol, aparecerá aquí."
                             font.pixelSize: 12; color: T.textSec
-                            horizontalAlignment: Text.AlignRight
+                            wrapMode: Text.WordWrap
                         }
-                    }
-                    ListView {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(Comandas.tables.count * 30, 132)
-                        clip: true
-                        model: Comandas.tables
-                        delegate: RowLayout {
-                            width: parent.width
-                            spacing: 10
-                            Rectangle {
-                                width: 26; height: 26; radius: 13
-                                color: T.accent; opacity: 0.12
-                                Text { anchors.centerIn: parent; text: model.id
-                                       font.pixelSize: 11; color: T.accent }
-                            }
-                            Text { text: model.name; font.pixelSize: 13
-                                   font.weight: Font.DemiBold; color: T.text
-                                   Layout.preferredWidth: 150 }
-                            Text { text: model.seats + " lugares"
-                                   font.pixelSize: 12; color: T.textSec }
-                            IconButton {
-                                width: 24; height: 24; glyph: "🗑"
-                                tip: "Eliminar mesa"
-                                glyphColor: T.danger
-                                onClicked: Comandas.remove_table(model.id)
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(Comandas.devices.count * 26, 78)
+                            visible: Comandas.devices.count > 0
+                            clip: true
+                            model: Comandas.devices
+                            delegate: RowLayout {
+                                width: parent.width
+                                spacing: 12
+                                Text { text: model.role ? model.role.toUpperCase() : "?"
+                                       font.pixelSize: 11; font.weight: Font.DemiBold
+                                       color: model.role === "mesero" ? T.accent : T.success
+                                       Layout.preferredWidth: 70 }
+                                Text { text: model.name || "(sin nombre)"
+                                       font.pixelSize: 12; color: T.text
+                                       Layout.preferredWidth: 140 }
+                                Text { text: model.ip
+                                       font.pixelSize: 12; color: T.textSec }
                             }
                         }
-                    }
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Protocolo para la APK (JSON una línea por petición, " +
-                              "puerto configurable). Al abrir, la APK elige su rol " +
-                              "— «mesero» envía comandas y gestiona mesas; «cocina» " +
-                              "las recibe y avanza. El MENÚ se administra solo desde " +
-                              "esta PC y la APK lo lee (acción menu):\n" +
-                              "{\"action\": \"register_device\", \"role\": " +
-                              "\"mesero|cocina\", \"device_name\": \"Moto 1\"}\n" +
-                              "{\"action\": \"ping\", \"role\": \"mesero\"}\n" +
-                              "{\"action\": \"menu\"}  /  {\"action\": " +
-                              "\"categories\"}\n" +
-                              "{\"action\": \"tables\"}  /  {\"action\": " +
-                              "\"add_table\", \"name\": \"Mesa 6\", \"seats\": 4}\n" +
-                              "{\"action\": \"new_comanda\", \"role\": " +
-                              "\"mesero\", \"waiter\": \"Juan\", \"table\": " +
-                              "\"Mesa 5\", \"items\": [{\"name\": \"Tacos\", " +
-                              "\"qty\": 2, \"note\": \"sin cebolla\"}]}\n" +
-                              "{\"action\": \"comandas\", \"role\": \"cocina\", " +
-                              "\"since_id\": 0, \"exclude_delivered\": true}\n" +
-                              "{\"action\": \"set_status\", \"id\": 3, " +
-                              "\"status\": \"en_preparacion|lista|entregada\"}"
-                        font.pixelSize: 11
-                        font.family: "Consolas"
-                        color: T.textSec
-                        wrapMode: Text.WordWrap
+                        // ---------- mesas compartidas ----------
+                        Text { text: "Mesas del restaurante (compartidas con la APK)"
+                               font.pixelSize: 13; font.weight: Font.DemiBold; color: T.text }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Field {
+                                id: newTableName
+                                Layout.preferredWidth: 170
+                                placeholderOverride: "Nombre de mesa"
+                            }
+                            Field {
+                                id: newTableSeats
+                                Layout.preferredWidth: 60
+                                validator: IntValidator { bottom: 1; top: 30 }
+                                text: "4"
+                            }
+                            AppButton {
+                                iconName: "plus"
+                                text: "Agregar mesa"
+                                enabled: newTableName.text.trim().length > 0
+                                onClicked: {
+                                    var r = Comandas.add_table(
+                                        newTableName.text.trim(),
+                                        parseInt(newTableSeats.text || "4"))
+                                    Bridge.notify("Mesas", r.message || "",
+                                                  r.ok ? "success" : "error")
+                                    if (r.ok) newTableName.text = ""
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: Comandas.tables.count + " mesas"
+                                font.pixelSize: 12; color: T.textSec
+                                horizontalAlignment: Text.AlignRight
+                            }
+                        }
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(Comandas.tables.count * 30, 132)
+                            clip: true
+                            model: Comandas.tables
+                            delegate: RowLayout {
+                                width: parent.width
+                                spacing: 10
+                                Rectangle {
+                                    width: 26; height: 26; radius: 13
+                                    color: T.accent; opacity: 0.12
+                                    Text { anchors.centerIn: parent; text: model.id
+                                           font.pixelSize: 11; color: T.accent }
+                                }
+                                Text { text: model.name; font.pixelSize: 13
+                                       font.weight: Font.DemiBold; color: T.text
+                                       Layout.preferredWidth: 150 }
+                                Text { text: model.seats + " lugares"
+                                       font.pixelSize: 12; color: T.textSec }
+                                IconButton {
+                                    width: 24; height: 24; iconName: "trash-2"
+                                    tip: "Eliminar mesa"
+                                    iconColor: T.danger
+                                    onClicked: Comandas.remove_table(model.id)
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // ============ RESPALDOS ============
+            // ============ RESPALDOS (resumen; gestión completa en «Copias de seguridad») ============
             Card {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 title: "Respaldos"
+                subtitle: "La gestión completa está en Sistema › Copias de seguridad"
                 ColumnLayout {
                     anchors.fill: parent
-                    spacing: 8
-                    RowLayout {
+                    spacing: 16
+                    GridLayout {
                         Layout.fillWidth: true
+                        columns: width < 640 ? 1 : 3
+                        columnSpacing: Theme.cardGap
+                        rowSpacing: Theme.cardGap
+                        StatCard {
+                            Layout.fillWidth: true
+                            title: "Último respaldo"; iconName: "history"
+                            kind: SettingsCtl.backupInfo.last ? "success" : "warning"
+                            value: SettingsCtl.backupInfo.last || "Nunca"
+                            detail: "Copia más reciente"
+                        }
+                        StatCard {
+                            Layout.fillWidth: true
+                            title: "Respaldos guardados"; iconName: "archive"
+                            value: (SettingsCtl.backupInfo.count || 0) + " / " + (SettingsCtl.backupInfo.keep || 10)
+                            detail: "Se conservan los más recientes"
+                        }
+                        StatCard {
+                            Layout.fillWidth: true
+                            title: "Carpeta"; iconName: "folder"
+                            value: (SettingsCtl.backupInfo.total_mb || 0).toFixed(1) + " MB"
+                            detail: SettingsCtl.backupInfo.folder || ""
+                        }
+                    }
+                    RowLayout {
+                        spacing: 8
                         AppButton {
-                            iconText: "💾"
+                            variant: "secondary"
+                            iconName: "save"
                             text: "Crear respaldo ahora"
                             enabled: Security.unlocked
                             onClicked: {
                                 var r = SettingsCtl.backup_now()
-                                Bridge.notify("Respaldos", r.message || "",
-                                              r.ok ? "success" : "error")
+                                Bridge.notify("Respaldos", r.message || "", r.ok ? "success" : "error")
                             }
                         }
-                    }
-                    DataTable {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        model: SettingsCtl.backups
-                        columns: [
-                            { title: "Archivo", role: "name", w: 3 },
-                            { title: "Tamaño (KB)", role: "size_kb", w: 1.2, fmt: "int", align: "right" },
-                            { title: "", role: "path", w: 1.2, type: "actions", act: "edit" }
-                        ]
-                        onActionClicked: function (index, act) {
-                            if (act === "edit")
-                                restoreDialog.openFor(SettingsCtl.backups.rows[index].name,
-                                                      SettingsCtl.backups.rows[index].path)
+                        AppButton {
+                            iconName: "arrow-right"
+                            text: "Abrir Copias de seguridad"
+                            onClicked: window.navigate("respaldos")
                         }
                     }
+                    Item { Layout.fillHeight: true }
                 }
             }
 
@@ -929,9 +993,14 @@ C.Page {
         property int targetId: 0
         function openFor(id, name, roleLabel) {
             targetId = id
+            var n = Waiters.history_count(id)
             message = "ELIMINAR a «" + name + "» (" + roleLabel
-                    + ")? Se borrará de la APK y no podrá iniciar sesión; "
-                    + "sus comandas pasadas conservan su nombre. ¿Continuar?"
+                    + ")? Se borrará de la APK y no podrá iniciar sesión. "
+                    + "También se eliminarán en automático las comandas que "
+                    + "creó desde la APK" + (n > 0 ? " (" + n + " comanda"
+                    + (n === 1 ? "" : "s") + ")" : " (no tiene)")
+                    + ". Las comandas de otros, las creadas en la PC y las "
+                    + "ventas cobradas no se tocan. ¿Continuar?"
             open()
         }
         onConfirmed: {

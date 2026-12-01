@@ -15,7 +15,6 @@ import pytest
 # proceso (si el GC la recolecta antes, la finalización de Qt se rompe).
 _KEEP_APP: list = []
 
-
 @pytest.fixture(scope="session", autouse=True)
 def qapp():
     """QApplication de sesión (offscreen) para las señales Qt de los servicios."""

@@ -3,6 +3,7 @@ import QtQuick.Controls as C
 import QtQuick.Layouts
 import QtCharts
 import QtQuick.Dialogs
+import Theme
 import "../components"
 
 /*
@@ -11,7 +12,7 @@ import "../components"
  */
 C.Page {
     id: page
-    padding: 16
+    padding: Theme.pageMargin
     background: null
 
     property string preset: "7d"
@@ -20,7 +21,7 @@ C.Page {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.cardGap
 
         SectionHeader {
             Layout.fillWidth: true
@@ -45,8 +46,8 @@ C.Page {
             }
 
             AppButton {
-                variant: "ghost"
-                iconText: "⤓"
+                variant: "secondary"
+                iconName: "download"
                 text: "Exportar"
                 onClicked: exportDialog.open()
             }
@@ -55,11 +56,11 @@ C.Page {
         // ---------- KPIs de ventas ----------
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
-            KpiCard { title: "Ventas totales"; value: Bridge.money(Stats.kpiTotal); detail: "suma del periodo" }
-            KpiCard { title: "Tickets"; value: String(Stats.kpiCount); detail: "ventas cobradas" }
-            KpiCard { title: "Ticket promedio"; value: Bridge.money(Stats.kpiAvg); accentKind: "success" }
-            KpiCard { title: "Artículos vendidos"; value: String(Stats.kpiItems); accentKind: "success" }
+            spacing: Theme.cardGap
+            KpiCard { title: "Ventas totales"; iconName: "banknote"; value: Bridge.money(Stats.kpiTotal); detail: "suma del periodo" }
+            KpiCard { title: "Tickets"; iconName: "receipt"; value: String(Stats.kpiCount); detail: "ventas cobradas" }
+            KpiCard { title: "Ticket promedio"; iconName: "trending-up"; value: Bridge.money(Stats.kpiAvg); accentKind: "success" }
+            KpiCard { title: "Artículos vendidos"; iconName: "shopping-bag"; value: String(Stats.kpiItems); accentKind: "success" }
         }
 
         Flickable {
@@ -313,10 +314,10 @@ C.Page {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    KpiCard { title: "Valor de inventario"; value: Bridge.money(Stats.inventoryValue); accentKind: "success" }
-                    KpiCard { title: "Stock bajo"; value: String(Stats.lowCount); accentKind: Stats.lowCount > 0 ? "warning" : "success" }
-                    KpiCard { title: "Valor de merma"; value: Bridge.money(Stats.mermaValue); accentKind: Stats.mermaValue > 0 ? "danger" : "success" }
-                    KpiCard { title: "Obsoletos"; value: Bridge.money(Stats.staleValue); accentKind: Stats.staleValue > 0 ? "warning" : "success" }
+                    KpiCard { title: "Valor de inventario"; iconName: "warehouse"; value: Bridge.money(Stats.inventoryValue); accentKind: "success" }
+                    KpiCard { title: "Stock bajo"; iconName: "triangle-alert"; value: String(Stats.lowCount); accentKind: Stats.lowCount > 0 ? "warning" : "success" }
+                    KpiCard { title: "Valor de merma"; iconName: "trash-2"; value: Bridge.money(Stats.mermaValue); accentKind: Stats.mermaValue > 0 ? "danger" : "success" }
+                    KpiCard { title: "Obsoletos"; iconName: "archive"; value: Bridge.money(Stats.staleValue); accentKind: Stats.staleValue > 0 ? "warning" : "success" }
                 }
             }
         }

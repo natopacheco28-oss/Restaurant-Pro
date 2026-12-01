@@ -1,14 +1,15 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Ctrl+M — ventana OCULTA para el desarrollador (usuario maestro).
    Fija el usuario/clave que usará el NEGOCIO en ESTA PC (licencia
    vinculada al hardware). Sin sesión maestra no se abre. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 420
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     onAboutToShow: {
@@ -85,7 +86,7 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cerrar"; onClicked: dialog.close() }
+            AppButton { variant: "secondary"; text: "Cerrar"; onClicked: dialog.close() }
             AppButton {
                 text: "Guardar credenciales"
                 onClicked: {

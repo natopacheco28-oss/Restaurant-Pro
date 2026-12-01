@@ -24,4 +24,6 @@ class SignalBus(QObject):
     comandasChanged = Signal()        # cocina: comandas de meseros (red)
     customersChanged = Signal()       # fidelidad: clientes y puntos
     waitersChanged = Signal()         # meseros: alta/cambio de meseros
+    suppliersChanged = Signal()       # administración: proveedores
+    expensesChanged = Signal()        # administración: gastos operativos
     editModeChanged = Signal(bool)    # seguridad: modo edición on/off

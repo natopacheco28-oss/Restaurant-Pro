@@ -31,6 +31,7 @@ class AppContext:
     licensing: Optional[object] = None
     customers: Optional[object] = None
     waiters: Optional[object] = None
+    business: Optional[object] = None
 
 
 # Instancia global (rellenada por app.application.init_context)

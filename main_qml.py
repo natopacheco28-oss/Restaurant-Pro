@@ -59,7 +59,71 @@ def _show_fatal(title: str, detail: str) -> None:
         pass
 
 
+def _selftest_red(out_path: str) -> int:
+    """Diagnóstico de empaquetado (CI): IP de la PC y servidor TCP en el EXE.
+
+    No abre ventanas ni toca datos: detecta la IP como el panel, abre el
+    servidor de comandas en un puerto de prueba, le hace un «ping» por TCP y
+    escribe el resultado en `out_path`. Código 0 = correcto.
+    """
+    lines = []
+    code = 0
+    try:
+        from app.core.network import netinfo
+
+        raw, source = netinfo.collect_raw()
+        route = netinfo.route_ipv4()
+        found = netinfo.choose(raw, route)
+        lines.append(f"red: fuente {source}, {len(raw)} IPv4 leidas, ruta {route or '-'}")
+        for a in found:
+            lines.append(f"  IP {a.ip}/{a.prefix} {a.kind_label} ({a.adapter_alias}; "
+                         f"{a.description}) puerta={a.has_default_gateway}"
+                         + (" PRINCIPAL" if a.primary else "")
+                         + (f" aviso={a.warning}" if a.warning else ""))
+        if not found:
+            raise RuntimeError("no se encontró ninguna IPv4")
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"ERROR red: {type(exc).__name__}: {exc}")
+        code = 3
+    try:
+        import json as _json
+        import socket as _socket
+
+        from app.core.network.comanda_server import ComandaServer
+
+        class _Settings(dict):
+            def get(self, k, d=None):
+                return super().get(k, d)
+
+            def set(self, k, v, save=True):
+                self[k] = v
+
+        server = ComandaServer(None, None, None,
+                               _Settings({"comandas.enabled": True, "comandas.port": 5519}))
+        if not server.start():
+            raise RuntimeError(server.start_error or "no arrancó")
+        try:
+            with _socket.create_connection(("127.0.0.1", server.port), timeout=3) as c:
+                c.sendall(b'{"action":"ping"}\n')
+                reply = _json.loads(c.makefile("rb").readline())
+            lines.append(f"servidor TCP {server.port}: ping -> {reply}")
+            if reply.get("ok") is not True or reply.get("protocol") != 2:
+                raise RuntimeError("respuesta inesperada")
+        finally:
+            server.stop()
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"ERROR servidor: {type(exc).__name__}: {exc}")
+        code = code or 4
+    try:
+        Path(out_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return code
+
+
 def main() -> int:
+    if os.environ.get("RESTPRO_SELFTEST_RED"):
+        return _selftest_red(os.environ["RESTPRO_SELFTEST_RED"])
     # Política HiDPI antes de crear la aplicación
     from PySide6.QtCore import Qt, QTimer, QUrl, qInstallMessageHandler
     from PySide6.QtGui import QIcon
@@ -196,6 +260,27 @@ def main() -> int:
         engine.rootObjects()[-1].setIcon(window_icon)
     except Exception:
         pass
+
+    # Respaldo automático al cerrar (Copias de seguridad → «al cerrar»).
+    # Nunca impide el cierre: cualquier fallo solo queda en el log.
+    def _backup_on_close() -> None:
+        if SMOKE_OUT:
+            return
+        try:
+            from app.context import ctx as _ctx
+
+            if bool(_ctx.settings.get("backup.auto_on_close", True)):
+                dest = _ctx.backup.backup_now("auto")
+                log.info("Respaldo automático al cerrar: %s", dest)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Respaldo automático al cerrar falló: %s", exc)
+
+    app.aboutToQuit.connect(_backup_on_close)
+
+    # Detiene el servidor de comandas al cerrar (libera el puerto)
+    from app.application import shutdown_network  # noqa: E402
+
+    app.aboutToQuit.connect(shutdown_network)
 
     if SMOKE_OUT:
         out = Path(SMOKE_OUT)

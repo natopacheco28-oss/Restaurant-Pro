@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Comanda (F2) desde Ventas:
@@ -10,9 +11,9 @@ import "../components"
      si es nuevo SE REGISTRA EN AUTOMÁTICO al enviar.
    La partida se agrega al TICKET ACTUAL y al mismo tiempo se envía a
    COCINA (mismo canal que la APK de mesero). */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 460
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     property int selectedCustomerId: 0
@@ -177,7 +178,7 @@ C.Dialog {
                 Layout.fillWidth: true
                 visible: clientField.text.trim().length >= 2
                          && clientField.pickedId === 0
-                text: "👤 " + clientField.text.trim() +
+                text: clientField.text.trim() +
                       " se registrará en automático al enviar."
                 font.pixelSize: 12
                 color: T.textSec
@@ -186,7 +187,7 @@ C.Dialog {
             Text {
                 Layout.fillWidth: true
                 visible: clientField.pickedId > 0
-                text: "👤 " + clientField.text +
+                text: clientField.text +
                       (SettingsCtl.loyaltyEnabled
                        ? " · " + dialog.selectedCustomerPoints + " pts acumulados"
                        : " · cliente registrado")
@@ -237,7 +238,7 @@ C.Dialog {
         RowLayout {
             Layout.fillWidth: true
             AppButton {
-                variant: "ghost"
+                variant: "secondary"
                 text: "Cancelar"
                 onClicked: dialog.reject()
             }

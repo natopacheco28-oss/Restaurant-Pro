@@ -1,15 +1,16 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Comanda manual hacia la cocina desde el PC (probar sin APK).
    Usada por la página Cocina.
    - PRODUCTO del catálogo con coincidencias al escribir (o concepto libre).
    - CLIENTE registrado (autocompletado) o nuevo (alta automática al enviar). */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 440
+    preferredWidth: 480
     standardButtons: C.Dialog.NoButton
 
     property int selectedCustomerId: 0
@@ -82,9 +83,14 @@ C.Dialog {
         return out
     }
 
+    // Mesa sugerida al abrir (p. ej. desde la página Mesas); se consume al abrir
+    property string presetTable: ""
+    function openForTable(name) { presetTable = String(name || ""); open() }
+
     onAboutToShow: {
         waiterField.clear()
-        tableInput.text = ""
+        tableInput.text = presetTable
+        presetTable = ""
         noteInput.text = ""
         selectedCustomerId = 0
         selectedCustomerPoints = 0
@@ -183,15 +189,15 @@ C.Dialog {
                     onTextChanged: itemModel.set(index, { "qty": parseInt(text || "1") })
                 }
                 IconButton {
-                    width: 24; height: 24; glyph: "✕"; glyphColor: T.danger
+                    width: 24; height: 24; iconName: "x"; iconColor: T.danger
                     onClicked: if (itemModel.count > 1) itemModel.remove(index)
                 }
             }
         }
 
         AppButton {
-            variant: "ghost"
-            iconText: "＋"
+            variant: "secondary"
+            iconName: "plus"
             text: "Concepto libre (escribir nombre)"
             onClicked: dialog._addRow()
         }
@@ -221,7 +227,7 @@ C.Dialog {
                 Layout.fillWidth: true
                 visible: clientField.text.trim().length >= 2
                          && clientField.pickedId === 0
-                text: "👤 " + clientField.text.trim() +
+                text: clientField.text.trim() +
                       " se registrará en automático al enviar."
                 font.pixelSize: 12
                 color: T.textSec
@@ -230,7 +236,7 @@ C.Dialog {
             Text {
                 Layout.fillWidth: true
                 visible: clientField.pickedId > 0
-                text: "👤 " + clientField.text +
+                text: clientField.text +
                       (SettingsCtl.loyaltyEnabled
                        ? " · " + dialog.selectedCustomerPoints + " pts acumulados"
                        : " · cliente registrado")
@@ -249,7 +255,7 @@ C.Dialog {
         RowLayout {
             Layout.fillWidth: true
             AppButton {
-                variant: "ghost"
+                variant: "secondary"
                 text: "Cancelar"
                 onClicked: dialog.reject()
             }

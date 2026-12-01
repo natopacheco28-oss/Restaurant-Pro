@@ -56,6 +56,8 @@ hiddenimports = [
     "PySide6.QtQuickControls2",
     "PySide6.QtCharts",
 ]
+# Detección de la IP de la PC (se importa de forma diferida).
+hiddenimports += ["app.core.network.netinfo"]
 if WIN:
     hiddenimports += [
         "win32print",

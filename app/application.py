@@ -147,9 +147,15 @@ def build_context() -> None:
     customers = CustomerService(db, bus, settings)
     waiters = WaiterService(db, bus)
     sales = SalesService(db, bus, settings, customers=customers)
+    # Menú versionado + miniaturas para la APK (caché en data/thumbs)
+    from app.core.network.menu_sync import MenuSync
+    from app.core.paths import data_dir as _data_dir
+
+    menu_sync = MenuSync(db, thumbs_dir=lambda: _data_dir() / "thumbs")
     comanda_server = ComandaServer(comandas, catalog, bus, settings,
                                    customer_service=customers,
-                                   waiter_service=waiters)
+                                   waiter_service=waiters,
+                                   menu_sync=menu_sync)
 
     # Licencia local vinculada por HWID (inicio de sesión sin internet)
     licensing = LicensingService(LicenseStore(license_file()))
@@ -173,8 +179,27 @@ def build_context() -> None:
     )
     ctx.licensing = licensing
     ctx.comanda_server = comanda_server
+    # Administración: proveedores y gastos (migración v10)
+    from app.core.services.business_service import BusinessService
+
+    ctx.business = BusinessService(db, bus)
     if comanda_server.enabled:
         comanda_server.start()
+
+
+def shutdown_network() -> None:
+    """Al cerrar: detiene el servidor de comandas (libera el puerto).
+    Nunca impide el cierre del programa."""
+    from app.context import ctx
+
+    server = getattr(ctx, "comanda_server", None)
+    if server is None:
+        return
+    try:
+        server.shutdown()
+        log.info("Servidor de comandas detenido.")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Cierre del servidor de comandas: %s", exc)
 
 
 def _backup_dir(settings: Settings):
@@ -243,6 +268,7 @@ def run() -> int:
 
     from app.context import ctx
 
+    app.aboutToQuit.connect(shutdown_network)
     apply_theme(ctx.settings)
 
     # Hoja de estilos global del tema claro (tooltips, menús, scrollbars)

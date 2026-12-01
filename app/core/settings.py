@@ -42,11 +42,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "enabled": True,         # servidor LAN para meseros (APK Android)
         "port": 5510,
         "token": "",             # PIN opcional que debe enviar la APK
+        "firewall_prompt": True,  # preguntar al iniciar si faltan reglas
     },
     "loyalty": {
         "enabled": False,        # puntos de fidelidad (Ajustes → Seguridad)
-        "pesos_per_point": 100,  # cada $100 de compra = 1 punto
-        "point_value": 1,        # 1 punto = $1 peso
+        "pesos_per_point": 100,  # pesos de compra para ganar 1 punto
+        "point_value": 1,        # cuánto vale 1 punto en pesos (editable)
     },
     "ui": {
         # SOLO existe el tema claro (se fuerza en application.py). La clave
@@ -57,6 +58,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "paths": {
         "backup_dir": "",        # carpeta de respaldos configurable
+    },
+    "backup": {
+        "auto_on_close": True,   # respaldo automático al cerrar el programa
     },
     "pos": {
         "default_order_type": "mesa",
@@ -155,3 +159,16 @@ class Settings:
     def as_dict(self) -> dict:
         with self._lock:
             return copy.deepcopy(self._data)
+
+    def reset_to_defaults(self) -> None:
+        """Restaura TODA la configuración a los valores de fábrica.
+
+        Usado por el «restablecer TODO» del menú oculto (Ctrl+P): borra el
+        nombre, logo y demás datos del negocio, y vuelve los ajustes a cero,
+        Solo toca este JSON de ajustes: la clave maestra (la borra aparte
+        `maintenance_service.factory_reset`) y la licencia / inicio de sesión
+        (data/license.json, que se conserva) viven en archivos separados.
+        """
+        with self._lock:
+            self._data = copy.deepcopy(DEFAULT_SETTINGS)
+            self.save()

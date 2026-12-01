@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /*
@@ -9,28 +10,28 @@ import "../components"
  */
 C.Page {
     id: page
-    padding: 16
+    padding: Theme.pageMargin
     background: null
 
     property int innerTab: 0
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: 12
+        spacing: Theme.cardGap
 
         SectionHeader {
             Layout.fillWidth: true
-            title: "Almacén"
+            title: "Inventario"
             subtitle: Inventory.ingredients.count + " insumos · valor " +
                       Bridge.money(Inventory.inventoryValue)
             AppButton {
-                variant: "ghost"
-                iconText: "📥"
+                variant: "secondary"
+                iconName: "download"
                 text: "Registrar movimiento"
                 onClicked: window.requireUnlock("registrarMovimiento")
             }
             AppButton {
-                iconText: "＋"
+                iconName: "plus"
                 text: "Nuevo insumo"
                 onClicked: window.requireUnlock("nuevoInsumo")
             }
@@ -39,27 +40,31 @@ C.Page {
         // ---------- KPIs ----------
         RowLayout {
             Layout.fillWidth: true
-            spacing: 12
+            spacing: Theme.cardGap
             KpiCard {
                 title: "Stock bajo"
+                iconName: "triangle-alert"
                 value: String(Stats.lowCount)
                 accentKind: Stats.lowCount > 0 ? "warning" : "success"
                 detail: "insumos en o bajo el mínimo"
             }
             KpiCard {
                 title: "Por caducar"
+                iconName: "calendar-clock"
                 value: String(Stats.expiringCount)
                 accentKind: Stats.expiringCount > 0 ? "warning" : "success"
                 detail: "lotes dentro del umbral de aviso"
             }
             KpiCard {
                 title: "Vencidos"
+                iconName: "calendar-x"
                 value: String(Stats.expiredCount)
                 accentKind: Stats.expiredCount > 0 ? "danger" : "success"
                 detail: "lotes vencidos en almacén"
             }
             KpiCard {
                 title: "Obsoletos"
+                iconName: "archive"
                 value: String(Stats.staleCount)
                 accentKind: Stats.staleCount > 0 ? "warning" : "success"
                 detail: "insumos sin salida en el periodo"
@@ -67,18 +72,15 @@ C.Page {
         }
 
         // ---------- pestañas internas ----------
-        RowLayout {
+        TabBar {
+            objectName: "inventoryTabs"
             Layout.fillWidth: true
-            spacing: 4
-
-            Repeater {
-                model: ["Insumos", "Kardex", "Caducidad", "Obsoletos"]
-                delegate: AppButton {
-                    variant: page.innerTab === index ? "primary" : "subtle"
-                    text: modelData
-                    onClicked: page.innerTab = index
-                }
-            }
+            currentIndex: page.innerTab
+            onActivated: function (i) { page.innerTab = i }
+            tabs: [{ text: "Insumos", icon: "package", count: Inventory.ingredients.count },
+                   { text: "Kardex", icon: "arrow-left-right" },
+                   { text: "Caducidad", icon: "calendar-clock", count: Stats.expiringCount + Stats.expiredCount },
+                   { text: "Obsoletos", icon: "archive", count: Stats.staleCount }]
         }
 
         StackLayout {
@@ -186,7 +188,7 @@ C.Page {
                             placeholderOverride: "Motivo o nota…"
                         }
                         AppButton {
-                            variant: "ghost"
+                            variant: "secondary"
                             text: "Filtrar"
                             onClicked: Inventory.filter_movements(
                                 filterIngredient.model[filterIngredient.currentIndex].value,
@@ -269,7 +271,7 @@ C.Page {
                     }
                     AppButton {
                         Layout.alignment: Qt.AlignRight
-                        iconText: "🧾"
+                        iconName: "receipt"
                         text: "Generar lista de compras sugerida"
                         enabled: Security.unlocked
                         onClicked: Bridge.navigate(3)

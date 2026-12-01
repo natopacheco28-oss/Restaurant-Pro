@@ -1,12 +1,13 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import Theme
 import "../components"
 
 /* Alta/edición de insumo. El stock SOLO se modifica con movimientos. */
-C.Dialog {
+DialogWindow {
     id: dialog
-    width: 520
+    preferredWidth: 520
     standardButtons: C.Dialog.NoButton
 
     property int editingId: 0
@@ -153,7 +154,7 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            AppButton { variant: "ghost"; text: "Cancelar"; onClicked: dialog.reject() }
+            AppButton { variant: "secondary"; text: "Cancelar"; onClicked: dialog.reject() }
             AppButton {
                 objectName: "ingredientSaveBtn"
                 text: dialog.editingId ? "Guardar cambios" : "Crear insumo"

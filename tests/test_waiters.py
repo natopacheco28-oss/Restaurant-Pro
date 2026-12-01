@@ -398,9 +398,11 @@ class TestStaffRolesAndLogin:
     def test_lan_ips(self):
         from app.core.network.comanda_server import lan_ips
 
-        ips = lan_ips()
-        assert isinstance(ips, list) and len(ips) >= 1
-        assert all(not ip.startswith("127.") for ip in ips)
+        from app.core.network.netinfo import usable
+
+        ips = lan_ips()      # IP de la PC (vacía solo sin ninguna IPv4)
+        assert isinstance(ips, list)
+        assert all(usable(ip) for ip in ips)
 
 
 class TestStaffDelete:
@@ -447,21 +449,85 @@ class TestStaffDelete:
         waiters.delete_waiter(row["id"])
         assert waiters.verify("Ana López", "1234") is None
 
-    def test_comandas_keep_name_after_delete(self, db, waiters):
+    def test_delete_mesero_borra_solo_lo_que_creo(self, db, waiters):
+        """Al eliminar a un mesero se borran SOLO las comandas que CREÓ
+        (created_by_id). Las de otros, las creadas en la PC aunque lo
+        nombren y las antiguas sin propietario se conservan."""
         from app.core.services.comanda_service import ComandaService
 
         comandas = ComandaService(db, SignalBus())
-        row = waiters.add_waiter("Ana López")
-        comanda = comandas.create_comanda(
-            items=[{"name": "Agua", "qty": 1}],
-            waiter=row["name"], waiter_id=row["id"])
-        waiters.delete_waiter(row["id"])
-        stored = comandas.get_comanda(comanda["id"])
-        assert stored["waiter"] == "Ana López"        # texto histórico
-        assert stored["waiter_id"] in (0, None)       # FK limpia
-        # la tabla waiters ya no tiene la fila
-        assert db.one("SELECT * FROM waiters WHERE id = ?", (row["id"],)) \
+        ana = waiters.add_waiter("Ana López")
+        beto = waiters.add_waiter("Beto Ruiz")
+        own1 = comandas.create_comanda(
+            items=[{"name": "Agua", "qty": 1}], waiter=ana["name"],
+            waiter_id=ana["id"], created_by_id=ana["id"],
+            created_by_role="mesero")
+        comandas.create_comanda(
+            items=[{"name": "Taco", "qty": 2}], waiter=ana["name"],
+            waiter_id=ana["id"], created_by_id=ana["id"],
+            created_by_role="mesero")
+        # PC: comanda manual asignada a Ana → NO es suya
+        pc = comandas.create_comanda(items=[{"name": "Café", "qty": 1}],
+                                     waiter=ana["name"], waiter_id=ana["id"],
+                                     device="PC")
+        # Antigua, solo con su nombre → propietario no determinable
+        legacy = comandas.create_comanda(items=[{"name": "Pan", "qty": 1}],
+                                         waiter="ana lopez")
+        other = comandas.create_comanda(
+            items=[{"name": "Sopa", "qty": 1}], waiter=beto["name"],
+            waiter_id=beto["id"], created_by_id=beto["id"],
+            created_by_role="mesero")
+        assert waiters.history_count(ana["id"]) == 2
+        removed = waiters.delete_waiter(ana["id"])
+        assert removed["history_deleted"] == 2
+        left = sorted(r["id"] for r in comandas.list_comandas())
+        assert left == sorted([pc["id"], legacy["id"], other["id"]])
+        with pytest.raises(Exception):
+            comandas.get_comanda(own1["id"])
+        kept = comandas.get_comanda(pc["id"])
+        assert kept["waiter"] == "Ana López" and kept["waiter_id"] == 0
+        assert db.one("SELECT * FROM waiters WHERE id = ?", (ana["id"],)) \
             is None
+
+    def test_delete_cocina_no_borra_lo_que_solo_atendio(self, db, waiters):
+        """Cambiar el estado NO hace a cocina propietaria: al eliminarla se
+        conservan las comandas que atendió (solo se limpia la referencia)."""
+        from app.core.services.comanda_service import ComandaService
+
+        comandas = ComandaService(db, SignalBus())
+        chef = waiters.add_waiter("Chef Beto", "4321", role="cocina")
+        a = comandas.create_comanda(items=[{"name": "Agua", "qty": 1}])
+        updated = comandas.set_status(a["id"], "en_preparacion",
+                                      kitchen_id=chef["id"])
+        assert updated["kitchen_user"] == "Chef Beto"
+        assert updated["kitchen_id"] == chef["id"]
+        assert updated["created_by_id"] == 0
+        removed = waiters.delete_waiter(chef["id"])
+        assert removed["history_deleted"] == 0
+        kept = comandas.get_comanda(a["id"])
+        assert kept["kitchen_id"] == 0 and kept["kitchen_user"] == "Chef Beto"
+
+    def test_ids_no_se_reutilizan(self, waiters):
+        first = waiters.add_waiter("Ana López")
+        waiters.delete_waiter(first["id"])
+        again = waiters.add_waiter("Ana López")
+        assert again["id"] > first["id"]
+
+    def test_delete_sin_historial(self, waiters):
+        row = waiters.add_waiter("Nuevo")
+        assert waiters.history_count(row["id"]) == 0
+        assert waiters.delete_waiter(row["id"])["history_deleted"] == 0
+
+    def test_delete_no_toca_ventas(self, db, waiters):
+        """Las ventas cobradas (registro contable) no se borran."""
+        row = waiters.add_waiter("Ana López")
+        db.execute("INSERT INTO cash_sessions (status) VALUES ('abierta')")
+        db.execute(
+            "INSERT INTO sales (folio, order_type, payment_method, subtotal, "
+            "total, paid, change, cash_session_id, waiter) VALUES "
+            "(1, 'mesa', 'efectivo', 20, 20, 20, 0, 1, 'Ana López')")
+        waiters.delete_waiter(row["id"])
+        assert db.one("SELECT COUNT(*) n FROM sales")["n"] == 1
 
     def test_name_reusable_after_delete(self, waiters):
         row = waiters.add_waiter("Ana López")
@@ -475,6 +541,8 @@ class TestStaffDelete:
         ctrl = WaitersController(ctx)
         r1 = ctrl.add_waiter("Temporal", "1111")
         assert r1["ok"] is True
+        assert ctrl.history_count(r1["waiter"]["id"]) == 0
         r2 = ctrl.delete_waiter(r1["waiter"]["id"])
         assert r2["ok"] is True and "eliminado" in r2["message"]
+        assert r2["history_deleted"] == 0
         assert len(ctrl.waiters.rows) == 0
