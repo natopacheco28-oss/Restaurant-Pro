@@ -1761,8 +1761,10 @@ class ComandaController(_Base):
 
             real = netinfo.current()
             confirmed = netinfo.verified_ip()
-        except Exception:
+            hint = "" if real else netinfo.no_network_reason()
+        except Exception as exc:
             real, confirmed = [], ""
+            hint = f"No se pudo leer la red de esta PC ({exc})."
         addresses = []
         for a in real:
             d = a.to_dict()
@@ -1774,6 +1776,7 @@ class ComandaController(_Base):
             "ip": primary["ip"] if primary else "",
             "kindLabel": primary["kindLabel"] if primary else "",
             "has_network": primary is not None,
+            "no_network_hint": hint,
             "ips": [d["ip"] for d in addresses],
             "addresses": addresses,
             "broadcast": (server.broadcast_status()

@@ -81,6 +81,17 @@ adaptadores virtuales: solo los ignora.
    (ruta hacia 8.8.8.8), luego por métrica.
 3. Las demás IP privadas reales (Wi-Fi/Ethernet antes que «otro»).
 4. Ninguna: «Esta PC no está conectada al WiFi o cable del restaurante.»
+   Debajo se explica el motivo **sin mostrar IP**: el módem no le dio
+   dirección (DHCP, 169.254), el cable va a un equipo en modo puente
+   (dirección de internet o 100.64), la tarjeta sin conexión, o ninguna
+   tarjeta WiFi/cable. En el log queda todo lo leído («Red: diagnóstico» y
+   «Red: leído …») para soporte.
+
+**Red de seguridad** (solo si el filtro no dejó ninguna IP): se usa un
+adaptador con la **puerta de enlace** de la PC y una IP privada válida
+aunque su nombre o tipo parezcan virtuales (nunca WSL, Default Switch, VPN,
+VirtualBox/VMware, Docker ni Bluetooth), o la IP de la ruta principal de
+Windows si la lectura de adaptadores no la trajo.
 
 **Cambios de red**: cada **5 s** (y al volver de suspensión) se recalculan.
 Si cambian (otro WiFi, cable, nueva IP del router: .35 → .60) el panel, mDNS

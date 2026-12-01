@@ -44,6 +44,7 @@ def _reset_netinfo():
     netinfo.set_verified_ip("")
     netinfo._state.update(real=None, discarded=[], ts=0.0)
     netinfo._last_logged = None
+    netinfo._last_raw_logged = None
     yield
     netinfo.set_verified_ip("")
     netinfo._state.update(real=None, discarded=[], ts=0.0)
@@ -187,6 +188,63 @@ class TestRealAddresses:
         fake_system(monkeypatch, [WSL, LOOPBACK])
         r = bc.BroadcastResponder(None, force_enabled=True, udp_port=0)
         assert r.handle(b"RESTAURANT_PRO_DISCOVER", ("192.168.1.23", 1)) is None
+
+
+class TestNoNetworkHelp:
+    """Sin IP utilizable: red de seguridad y explicación sin mostrar IP."""
+
+    def test_gateway_adapter_reported_as_virtual_type_is_rescued(self):
+        odd = RawIp("192.168.1.50", 24, "Ethernet", "Realtek PCIe GbE", 53, True, True, 25)
+        real, discarded = select([odd, WSL, LOOPBACK], "192.168.1.50")
+        assert [a.ip for a in real] == ["192.168.1.50"]
+        assert real[0].kind == "ethernet" and real[0].primary
+        assert all(d["ip"] != "192.168.1.50" for d in discarded)
+
+    def test_rescue_never_uses_wsl_vpn_or_gatewayless(self):
+        vpn = RawIp("10.6.0.2", 24, "WireGuard", "WireGuard Tunnel", 53, True, True, 5)
+        assert ips([vpn, WSL, LOOPBACK], "10.6.0.2") == []
+        assert ips([WSL, LOOPBACK], "172.19.208.1") == []      # ruta hacia WSL: no
+
+    def test_route_primary_missing_from_adapter_list_is_used(self):
+        real, _ = select([LOOPBACK], "192.168.1.70")
+        assert [a.ip for a in real] == ["192.168.1.70"]
+        assert select([LOOPBACK], "169.254.2.2")[0] == []
+        assert select([LOOPBACK], "8.8.8.8")[0] == []
+
+    def test_hint_dhcp_failed(self):
+        apipa = RawIp("169.254.10.4", 16, "Ethernet", "Realtek PCIe GbE Family Controller",
+                      6, True, False, 25)
+        text = netinfo.no_network_hint([apipa, WSL, LOOPBACK])
+        assert "Realtek PCIe GbE Family Controller" in text and "DHCP" in text
+        assert "169.254" not in text and "172.19" not in text
+
+    def test_hint_bridge_mode_public_or_cgnat(self):
+        for ip in ("201.141.5.9", "100.70.3.2"):
+            pub = RawIp(ip, 24, "Ethernet", "Intel I219-V", 6, True, True, 10)
+            text = netinfo.no_network_hint([pub, LOOPBACK])
+            assert "modo puente" in text and ip not in text
+
+    def test_hint_cable_unplugged_and_nothing(self):
+        down = RawIp("192.168.1.9", 24, "Ethernet", "Intel I219-V", 6, False, False, 10)
+        assert "no tiene conexión" in netinfo.no_network_hint([down, WSL])
+        text = netinfo.no_network_hint([WSL, LOOPBACK])
+        assert "ninguna tarjeta" in text and "WSL" not in text
+
+    def test_panel_receives_hint(self, monkeypatch):
+        apipa = RawIp("169.254.10.4", 16, "Ethernet", "Realtek PCIe GbE", 6, True, False, 25)
+        fake_system(monkeypatch, [apipa, WSL, LOOPBACK], "")
+        assert real_ipv4_addresses() == []
+        assert "DHCP" in netinfo.no_network_reason()
+        fake_system(monkeypatch, [WIFI_35], "192.168.1.35")
+        assert real_ipv4_addresses() and netinfo.no_network_reason() == ""
+
+    def test_no_network_logs_everything_read(self, monkeypatch, caplog):
+        apipa = RawIp("169.254.10.4", 16, "Ethernet", "Realtek PCIe GbE", 6, True, False, 25)
+        fake_system(monkeypatch, [apipa, WSL], "")
+        with caplog.at_level(logging.INFO):
+            real_ipv4_addresses()
+        text = caplog.text
+        assert "diagnóstico" in text and "169.254.10.4" in text and "vEthernet (WSL)" in text
 
 
 class TestSavedVerifiedIp:

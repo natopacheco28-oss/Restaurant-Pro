@@ -118,6 +118,16 @@ Rectangle {
             kind: "warning"
             text: "Esta PC no está conectada al WiFi o cable del restaurante."
         }
+        Text {
+            objectName: "noNetworkHint"
+            visible: !panel.cfg.has_network && (panel.cfg.no_network_hint || "").length > 0
+            Layout.fillWidth: true
+            Layout.leftMargin: 4
+            wrapMode: Text.WordWrap
+            text: panel.cfg.no_network_hint || ""
+            font.pixelSize: 12
+            color: T.textSec
+        }
         Banner {
             objectName: "portNotice"
             visible: (panel.cfg.port_notice || "").length > 0

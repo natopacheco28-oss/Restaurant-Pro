@@ -51,6 +51,12 @@ VIRTUAL_KEYWORDS = (
 )
 # Familia Hyper-V: pueden ser la red REAL si tienen la puerta de enlace.
 HYPERV_KEYWORDS = ("vethernet", "hyper-v")
+# Nunca son la red del restaurante, tengan o no puerta de enlace.
+HARD_VIRTUAL_KEYWORDS = (
+    "wsl", "default switch", "virtualbox", "vmware", "docker", "tailscale",
+    "zerotier", "hamachi", "tap-windows", "wintun", "wireguard", "openvpn",
+    "fortinet", "anyconnect", "loopback", "bluetooth",
+)
 
 # IfType de Windows (ipifcons.h)
 IF_TYPE_ETHERNET = 6
@@ -230,6 +236,9 @@ def select(raw: list[RawIp], route_primary: str = "",
             route_metric=int(item.metric if item.metric is not None else 9999),
             kind=kind, bridged=bridged))
 
+    if not real:
+        _rescue(raw, route_primary, real, discarded, seen)
+
     def key(a: AdapterIp) -> tuple:
         return (a.ip != verified,                 # 1) verificada por una APK
                 not a.has_default_gateway,        # 2) con puerta de enlace…
@@ -243,6 +252,81 @@ def select(raw: list[RawIp], route_primary: str = "",
     if real:
         real[0].primary = True
     return real, discarded
+
+
+def _rescue(raw: list[RawIp], route_primary: str, real: list[AdapterIp],
+            discarded: list[dict], seen: set) -> None:
+    """Red de seguridad cuando el filtro estricto no dejó NINGUNA IP.
+
+    a) Un adaptador con la PUERTA DE ENLACE de la PC y una IP privada válida
+       es el camino real al módem aunque su nombre o tipo parezcan
+       virtuales (drivers que se reportan como «virtuales», puentes). Nunca
+       WSL, Default Switch, VPN, VirtualBox/VMware, Docker ni Bluetooth.
+    b) La IP de la ruta principal de Windows si la lectura de adaptadores no
+       la trajo (lectura incompleta): es la que usa la PC para salir.
+    """
+    by_ip = {str(r.ip or "").strip(): r for r in raw}
+    for item in raw:
+        ip = str(item.ip or "").strip()
+        if ip in seen or ip_discard_reason(ip) or not item.up or item.has_gateway is not True:
+            continue
+        if item.if_type == IF_TYPE_LOOPBACK:
+            continue
+        text = _words(f"{item.alias} {item.description}")
+        if any(w in text for w in HARD_VIRTUAL_KEYWORDS):
+            continue
+        seen.add(ip)
+        discarded[:] = [d for d in discarded if d["ip"] != ip]
+        kind = adapter_kind(item.alias, item.description, item.if_type)
+        real.append(AdapterIp(
+            ip=ip, prefix=int(item.prefix or 24), adapter_alias=str(item.alias or ""),
+            description=str(item.description or ""), has_default_gateway=True,
+            route_metric=int(item.metric if item.metric is not None else 9999),
+            kind="ethernet" if kind == "other" else kind, bridged=True,
+            extra={"rescued": "tiene la puerta de enlace de la PC"}))
+    if real or not route_primary or ip_discard_reason(route_primary):
+        return
+    if route_primary in by_ip:
+        return                      # se leyó y se descartó con motivo (p. ej. WSL)
+    seen.add(route_primary)
+    real.append(AdapterIp(
+        ip=route_primary, prefix=24, adapter_alias="", description="",
+        has_default_gateway=True, route_metric=9999, kind="other",
+        extra={"rescued": "ruta principal de Windows (no salió en la lista de adaptadores)"}))
+
+
+def no_network_hint(raw: list[RawIp]) -> str:
+    """Por qué no hay IP utilizable, en palabras simples y SIN mostrar IP."""
+    physical = [r for r in raw if ip_discard_reason(r.ip) != "loopback"
+                and not virtual_reason(r.alias, r.description, r.if_type)]
+
+    def name(r: RawIp) -> str:
+        alias = str(r.alias or "").strip()
+        desc = str(r.description or "").strip()
+        return desc if (not alias or alias.lower() in ("ethernet", "wi-fi", "wifi")) and desc \
+            else (alias or desc or "la tarjeta de red")
+
+    for r in physical:
+        if r.up and str(r.ip).startswith("169.254."):
+            return (f"La tarjeta «{name(r)}» está conectada, pero el módem no le dio "
+                    "dirección a esta PC (no respondió el DHCP). Desconecta y vuelve a "
+                    "conectar el cable o reinicia el módem; si sigue igual, prueba otro "
+                    "puerto del módem.")
+    for r in physical:
+        reason = ip_discard_reason(r.ip)
+        if r.up and reason in ("no es de red local privada", "100.64 (Tailscale/CGNAT)"):
+            return (f"La tarjeta «{name(r)}» recibió una dirección de internet y no una de "
+                    "red local: el cable va a un equipo en modo puente (módem de fibra o "
+                    "antena), distinto del que da el WiFi a los teléfonos. Conecta la PC "
+                    "al mismo router que da el WiFi.")
+    for r in physical:
+        if not r.up:
+            return (f"La tarjeta «{name(r)}» no tiene conexión. Revisa que el cable esté "
+                    "bien conectado en la PC y en el módem (deben encender las luces del "
+                    "puerto).")
+    return ("No se encontró ninguna tarjeta WiFi o de cable con conexión. Revisa que el "
+            "cable esté bien conectado en la PC y en el módem (deben encender las luces "
+            "del puerto).")
 
 
 # ----------------------------------------------------------------------
@@ -463,6 +547,8 @@ def _log_if_changed(real: list[AdapterIp], discarded: list[dict], source: str) -
         why = ("ya verificada por una APK" if p.verified else
                "tiene la puerta de enlace" if p.has_default_gateway else
                "adaptador físico sin puerta de enlace")
+        if p.extra.get("rescued"):
+            why = "usada como respaldo: " + p.extra["rescued"]
         log.info("Red: IP elegida %s (%s, %s) — %s [fuente %s]", p.ip, p.kind_label,
                  p.adapter_alias or p.description, why, source)
         for a in real[1:]:
@@ -476,7 +562,8 @@ def _log_if_changed(real: list[AdapterIp], discarded: list[dict], source: str) -
 
 
 # IP verificada (a la que ya se conectó una APK) y última lectura en caché.
-_state: dict[str, Any] = {"verified": "", "real": None, "discarded": [], "ts": 0.0}
+_state: dict[str, Any] = {"verified": "", "real": None, "discarded": [], "ts": 0.0,
+                          "hint": ""}
 _state_lock = threading.Lock()
 CACHE_SECONDS = 4.0
 
@@ -514,11 +601,41 @@ def real_ipv4_addresses(verified: Optional[str] = None,
         route_primary = route_primary_ipv4()
     real, discarded = select(raw, route_primary, verified)
     if system:
+        hint = "" if real else no_network_hint(raw)
         with _state_lock:
-            _state.update(real=list(real), discarded=list(discarded), ts=time.monotonic())
+            _state.update(real=list(real), discarded=list(discarded), ts=time.monotonic(),
+                          hint=hint)
     if log:
         _log_if_changed(real, discarded, source)
+        if not real:
+            _log_raw_once(raw, route_primary, source)
     return real
+
+
+_last_raw_logged: Optional[tuple] = None
+
+
+def _log_raw_once(raw: list[RawIp], route_primary: str, source: str) -> None:
+    """Sin red: deja en el log TODO lo que leyó el sistema (para soporte)."""
+    global _last_raw_logged
+    key = tuple((r.ip, r.alias, r.up, r.has_gateway) for r in raw) + (route_primary,)
+    with _log_lock:
+        if key == _last_raw_logged:
+            return
+        _last_raw_logged = key
+    log = _log()
+    log.warning("Red: diagnóstico — fuente %s, ruta principal %s, %d IPv4 leídas",
+                source, route_primary or "(ninguna)", len(raw))
+    for r in raw:
+        log.warning("Red:   leído %r | %r | %s/%s tipo=%s activo=%s puerta=%s métrica=%s",
+                    r.alias, r.description, r.ip, r.prefix, r.if_type, r.up,
+                    r.has_gateway, r.metric)
+
+
+def no_network_reason() -> str:
+    """Texto para el panel cuando no hay red (vacío si hay)."""
+    with _state_lock:
+        return str(_state.get("hint") or "")
 
 
 def current(max_age: float = CACHE_SECONDS) -> list[AdapterIp]:
