@@ -1,7 +1,8 @@
 """Clientes y puntos de fidelidad (opción activable en Ajustes → Seguridad).
 
-Regla del negocio: por cada $100 de compra el cliente gana 1 punto y cada
-punto equivale a $1 peso. Los clientes se registran en automático al crear
+Regla del negocio (configurable en Ajustes → Seguridad): por cada
+`loyalty.pesos_per_point` pesos de compra el cliente gana 1 punto, y cada
+punto vale `loyalty.point_value` pesos. Los clientes se registran en automático al crear
 una comanda (PC o APK) y también al cobrar; el ticket muestra cuántos
 puntos ganó y su balance.
 """
@@ -17,6 +18,39 @@ _PHONE_CLEAN = re.compile(r"[^0-9]")
 
 class CustomerError(ValueError):
     """Datos de cliente inválidos."""
+
+
+# Límites de los ajustes del programa de puntos
+MAX_PESOS_PER_POINT = 1_000_000.0
+MAX_POINT_VALUE = 100_000.0
+
+
+def loyalty_point_value(settings: Any) -> float:
+    """Valor de 1 punto en pesos; 1.0 si el ajuste falta o no es válido."""
+    try:
+        value = float(settings.get("loyalty.point_value", 1))
+    except (TypeError, ValueError, AttributeError):
+        return 1.0
+    if value != value or value <= 0 or value > MAX_POINT_VALUE:   # NaN / fuera de rango
+        return 1.0
+    return value
+
+
+def validate_loyalty_rules(pesos_per_point: Any, point_value: Any) -> tuple[float, float]:
+    """Valida los dos ajustes del programa de puntos (lanza ValueError)."""
+    try:
+        rate = float(str(pesos_per_point).replace(",", ".").replace("$", "").strip())
+    except ValueError:
+        raise ValueError("Escribe cuántos pesos de compra dan 1 punto (por ejemplo 100).")
+    try:
+        value = float(str(point_value).replace(",", ".").replace("$", "").strip())
+    except ValueError:
+        raise ValueError("Escribe cuánto vale 1 punto en pesos (por ejemplo 1 o 0.50).")
+    if rate != rate or rate <= 0 or rate > MAX_PESOS_PER_POINT:
+        raise ValueError("Los pesos de compra por punto deben ser mayores a 0.")
+    if value != value or value <= 0 or value > MAX_POINT_VALUE:
+        raise ValueError("El valor de 1 punto debe ser mayor a $0.")
+    return round(rate, 2), round(value, 2)
 
 
 class CustomerService:
@@ -46,8 +80,18 @@ class CustomerService:
             rate = 100.0
         return rate if rate > 0 else 100.0
 
+    @property
+    def point_value(self) -> float:
+        """Cuánto vale 1 punto en pesos (Ajustes → Seguridad)."""
+        return loyalty_point_value(self.settings)
+
+    def points_money(self, points: int) -> float:
+        """Valor en pesos de un saldo de puntos."""
+        return round(int(points or 0) * self.point_value, 2)
+
     def points_for_total(self, total: float) -> int:
-        """Puntos que gana una compra según el total (por cada $100 → 1)."""
+        """Puntos que gana una compra según el total (1 por cada
+        `pesos_per_point` pesos)."""
         if not self.enabled or total <= 0:
             return 0
         return int(float(total) // self.pesos_per_point)

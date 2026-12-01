@@ -430,10 +430,9 @@ C.Page {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Por cada $100 de compra el cliente gana 1 punto " +
-                              "(1 punto = $1). El cliente se registra en " +
-                              "automático al crear la comanda o al cobrar; el " +
-                              "ticket muestra cuántos puntos ganó y su balance."
+                        text: "El cliente se registra en automático al crear la " +
+                              "comanda o al cobrar; el ticket muestra cuántos " +
+                              "puntos ganó, su balance y cuánto valen."
                         font.pixelSize: 12
                         color: T.textSec
                         wrapMode: Text.WordWrap
@@ -449,7 +448,7 @@ C.Page {
                                 var nuevo = !loyaltyToggle.on
                                 SettingsCtl.set("loyalty.enabled", nuevo)
                                 Bridge.notify("Puntos de fidelidad",
-                                    nuevo ? "Activado: cada $100 de compra = 1 punto ($1)."
+                                    nuevo ? "Activado: los clientes acumulan puntos."
                                           : "Desactivado: no se acumulan puntos.",
                                     "success")
                             }
@@ -460,6 +459,59 @@ C.Page {
                                   : "○ Sin acumulación de puntos"
                             font.pixelSize: 12
                             color: SettingsCtl.loyaltyEnabled ? T.success : T.textSec
+                        }
+                    }
+
+                    // Valor del punto (y cuánto hay que comprar para ganar uno)
+                    GridLayout {
+                        id: loyaltyRules
+                        columns: 3
+                        columnSpacing: 10
+                        rowSpacing: 8
+
+                        function fmt(v, decimals) {
+                            var n = Number(v)
+                            return (Math.round(n) === n && decimals === 0) ? String(n) : n.toFixed(2)
+                        }
+
+                        Text { text: "Valor de 1 punto:"; font.pixelSize: 13; color: T.text }
+                        Field {
+                            id: pointValueField
+                            objectName: "pointValueField"
+                            Layout.preferredWidth: 110
+                            iconName: "dollar-sign"
+                            text: loyaltyRules.fmt(SettingsCtl.loyaltyPointValue, 2)
+                            validator: RegularExpressionValidator { regularExpression: /^\d{0,6}([.,]\d{0,2})?$/ }
+                            onAccepted: loyaltySave.clicked()
+                        }
+                        Text { text: "pesos"; font.pixelSize: 12; color: T.textSec }
+
+                        Text { text: "Compra para ganar 1 punto:"; font.pixelSize: 13; color: T.text }
+                        Field {
+                            id: pesosPerPointField
+                            objectName: "pesosPerPointField"
+                            Layout.preferredWidth: 110
+                            iconName: "dollar-sign"
+                            text: loyaltyRules.fmt(SettingsCtl.loyaltyPesosPerPoint, 0)
+                            validator: RegularExpressionValidator { regularExpression: /^\d{0,7}([.,]\d{0,2})?$/ }
+                            onAccepted: loyaltySave.clicked()
+                        }
+                        Text { text: "pesos"; font.pixelSize: 12; color: T.textSec }
+                    }
+                    AppButton {
+                        id: loyaltySave
+                        objectName: "loyaltySave"
+                        variant: "secondary"
+                        text: "Guardar valor del punto"
+                        onClicked: {
+                            var r = SettingsCtl.set_loyalty_rules(pesosPerPointField.text,
+                                                                  pointValueField.text)
+                            Bridge.notify("Puntos de fidelidad", r.message || "",
+                                          r.ok ? "success" : "error")
+                            if (r.ok) {
+                                pointValueField.text = loyaltyRules.fmt(r.point_value, 2)
+                                pesosPerPointField.text = loyaltyRules.fmt(r.pesos_per_point, 0)
+                            }
                         }
                     }
                     Item { Layout.fillHeight: true }  // evita que las filas se separen

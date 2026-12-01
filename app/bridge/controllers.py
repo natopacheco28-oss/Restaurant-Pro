@@ -1257,6 +1257,40 @@ class SettingsController(_Base):
     # Puntos de fidelidad (Ajustes → Seguridad): lectura en vivo para QML
     loyaltyEnabled = Property(bool, _get_loyalty, notify=settingsChanged)
 
+    def _get_point_value(self) -> float:
+        from app.core.services.customer_service import loyalty_point_value  # noqa: PLC0415
+
+        return loyalty_point_value(self.ctx.settings)
+
+    def _get_pesos_per_point(self) -> float:
+        try:
+            rate = float(self.ctx.settings.get("loyalty.pesos_per_point", 100) or 100)
+        except (TypeError, ValueError):
+            rate = 100.0
+        return rate if rate > 0 else 100.0
+
+    loyaltyPointValue = Property(float, _get_point_value, notify=settingsChanged)
+    loyaltyPesosPerPoint = Property(float, _get_pesos_per_point, notify=settingsChanged)
+
+    @Slot(str, str, result="QVariantMap")
+    def set_loyalty_rules(self, pesos_per_point: str, point_value: str) -> dict:
+        """Guarda cuántos pesos dan 1 punto y cuánto vale 1 punto."""
+        from app.core.services.customer_service import validate_loyalty_rules  # noqa: PLC0415
+
+        try:
+            rate, value = validate_loyalty_rules(pesos_per_point, point_value)
+        except ValueError as exc:
+            return _fail(exc)
+        self.ctx.settings.set("loyalty.pesos_per_point", rate, save=False)
+        self.ctx.settings.set("loyalty.point_value", value)
+        self.settingsChanged.emit()
+        try:
+            self.ctx.bus.customersChanged.emit()     # refresca los valores en Clientes
+        except Exception:
+            pass
+        return _ok(pesos_per_point=rate, point_value=value,
+                   message="Puntos de fidelidad guardados.")
+
     @Property(QObject, constant=True)
     def printers(self):
         return self._printers
@@ -2088,7 +2122,7 @@ class WaitersController(_Base):
 
 
 class CustomersController(_Base):
-    """Clientes y puntos de fidelidad (1 punto por cada $100 = $1).
+    """Clientes y puntos de fidelidad (reglas en Ajustes → Seguridad).
 
     Los clientes se registran en automático al crear una comanda o al
     cobrar; cada compra suma puntos y el ticket los imprime. La opción se
@@ -2118,6 +2152,22 @@ class CustomersController(_Base):
             return False
 
     enabled = Property(bool, _get_enabled, notify=listChanged)
+
+    def _get_point_value(self) -> float:
+        from app.core.services.customer_service import loyalty_point_value  # noqa: PLC0415
+
+        return loyalty_point_value(self.ctx.settings)
+
+    # cuánto vale 1 punto en pesos (se relee en cada refresh de la lista)
+    pointValue = Property(float, _get_point_value, notify=listChanged)
+
+    @Slot(int, result=str)
+    def points_money(self, points: int) -> str:
+        """Valor en pesos de un saldo de puntos, ya formateado ($1,234.50)."""
+        from app.core.services.customer_service import loyalty_point_value  # noqa: PLC0415
+        from app.printing.ticket_builder import money  # noqa: PLC0415
+
+        return money(int(points or 0) * loyalty_point_value(self.ctx.settings))
 
     @Slot(str)
     def refresh(self, search: str = "") -> None:
@@ -2299,6 +2349,58 @@ class LicensingController(_Base):
         if self._logged:
             self.loginAccepted.emit()
         return payload
+
+    def _finish_login(self, payload: dict, remember: bool) -> dict:
+        """Aplica la casilla «Recordar» tras un intento de login."""
+        licensing = getattr(self.ctx, "licensing", None)
+        payload = dict(payload)
+        payload["remembered"] = False
+        payload["remember_notice"] = ""
+        if not payload.get("ok") or licensing is None:
+            return payload
+        if remember:
+            rem = licensing.remember_session()
+            payload["remembered"] = bool(rem.get("remembered"))
+            if not rem.get("remembered"):
+                payload["remember_notice"] = rem.get("message", "")
+        else:
+            licensing.forget_session()
+        return payload
+
+    @Slot(str, str, bool, result="QVariantMap")
+    def login_with(self, username: str, password: str, remember: bool) -> dict:
+        """Login de la ventana de inicio con la casilla «Recordar usuario y clave»."""
+        payload = self.login(username, password)
+        return self._finish_login(payload, bool(remember))
+
+    @Slot(bool, result="QVariantMap")
+    def login_remembered(self, remember: bool) -> dict:
+        """«Entrar» con el usuario recordado (sin escribir la clave). Si se
+        desmarcó «Recordar», entra igual y lo olvida para la próxima vez."""
+        licensing = getattr(self.ctx, "licensing", None)
+        if licensing is None:
+            return _fail("Licencia no disponible")
+        payload = licensing.login_remembered()
+        self._logged = bool(payload.get("ok"))
+        self.loggedChanged.emit()
+        self.masterChanged.emit()
+        payload = self._finish_login(payload, bool(remember))
+        if self._logged:
+            self.loginAccepted.emit()
+        return payload
+
+    @Slot(result="QVariantMap")
+    def remembered(self) -> dict:
+        """Usuario recordado en esta PC (vacío si no hay o ya no vale)."""
+        licensing = getattr(self.ctx, "licensing", None)
+        user = licensing.remembered_user() if licensing else ""
+        return _ok(username=user, active=bool(user))
+
+    @Slot()
+    def forget_remembered(self) -> None:
+        licensing = getattr(self.ctx, "licensing", None)
+        if licensing is not None:
+            licensing.forget_session()
 
     @Slot(result="QVariantMap")
     def license_info(self) -> dict:

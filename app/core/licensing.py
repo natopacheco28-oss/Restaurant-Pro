@@ -17,13 +17,21 @@ Modelo del desarrollador:
 Todo se guarda en `data/license.json` (portable, junto al .exe). La clave
 del negocio se guarda con hash PBKDF2 — jamás en claro. La del maestro
 viene incrustada (hash con sal determinista, no reversible).
+
+«Recordar usuario y clave»: tras un inicio de sesión correcto con la casilla
+marcada se guarda un TOKEN aleatorio firmado (HMAC) con el hash de la clave
+actual y el HWID. La clave NUNCA se guarda. El recuerdo deja de valer solo
+si cambia la clave del negocio, si el programa se mueve a otra PC o si se
+desmarca la casilla. El usuario maestro no se recuerda (abre Ctrl+M).
 """
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import platform
+import secrets
 import uuid
 from pathlib import Path
 from typing import Any, Optional
@@ -178,7 +186,23 @@ class LicenseStore:
         self._data["pass_hash"] = pass_hash
         self._data["is_master"] = False
         self._data["business_set_at"] = _now()
+        self._data.pop("remember", None)        # credenciales nuevas: olvidar
         self.save()
+
+    # -- «Recordar usuario y clave» ---------------------------------------
+
+    def remember_record(self) -> dict[str, Any]:
+        rec = self._data.get("remember")
+        return dict(rec) if isinstance(rec, dict) else {}
+
+    def set_remember(self, record: dict[str, Any]) -> None:
+        self._data["remember"] = dict(record)
+        self.save()
+
+    def clear_remember(self) -> None:
+        if "remember" in self._data:
+            self._data.pop("remember", None)
+            self.save()
 
 
 def _now() -> str:
@@ -244,6 +268,61 @@ class LicensingService:
         return {"ok": True,
                 "is_master": self._session_is_master,
                 "message": "Bienvenido."}
+
+    # -- «Recordar usuario y clave» en esta PC ----------------------------
+
+    MASTER_NOT_REMEMBERED = ("Por seguridad, el usuario maestro no se recuerda: "
+                             "escribe la clave cada vez.")
+
+    def _remember_sig(self, username: str, token: str) -> str:
+        key = f"{self.store.pass_hash()}|{self.hwid}".encode("utf-8")
+        msg = f"RestaurantPro|recordar|v1|{username}|{token}".encode("utf-8")
+        return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+    def remember_session(self) -> dict:
+        """Recuerda al usuario de la sesión abierta (tras un login correcto)."""
+        user = self._session_user
+        if not user:
+            return {"ok": False, "remembered": False, "message": "No hay sesión abierta."}
+        if self._session_is_master or user == MASTER_USER \
+                or self.store.is_master_license() or user != self.store.username():
+            self.store.clear_remember()
+            return {"ok": False, "remembered": False, "message": self.MASTER_NOT_REMEMBERED}
+        token = secrets.token_hex(32)
+        self.store.set_remember({"username": user, "token": token,
+                                 "sig": self._remember_sig(user, token),
+                                 "saved_at": _now()})
+        return {"ok": True, "remembered": True,
+                "message": "Usuario recordado en esta PC."}
+
+    def forget_session(self) -> None:
+        self.store.clear_remember()
+
+    def remembered_user(self) -> str:
+        """Usuario recordado y todavía válido (misma clave y misma PC), o «»."""
+        rec = self.store.remember_record()
+        if not rec:
+            return ""
+        user = str(rec.get("username") or "")
+        token = str(rec.get("token") or "")
+        sig = str(rec.get("sig") or "")
+        valid = (bool(user) and bool(token) and user == self.store.username()
+                 and user != MASTER_USER and not self.store.is_master_license()
+                 and hmac.compare_digest(sig, self._remember_sig(user, token)))
+        if not valid:
+            self.store.clear_remember()          # clave cambiada / dato manipulado
+            return ""
+        return user
+
+    def login_remembered(self) -> dict:
+        """Entra con el usuario recordado (botón «Entrar» sin escribir la clave)."""
+        user = self.remembered_user()
+        if not user:
+            return {"ok": False, "is_master": False,
+                    "message": "El usuario recordado ya no es válido. Escribe usuario y clave."}
+        self._session_user = user
+        self._session_is_master = False
+        return {"ok": True, "is_master": False, "message": "Bienvenido."}
 
     @property
     def session_user(self) -> str:

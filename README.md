@@ -38,9 +38,11 @@ solo para la lógica de negocio, sobre **SQLite**.
 ### 👥 3. Clientes y puntos de fidelidad
 - Pestaña **Clientes** (entre Catálogo y Almacén) para administrar clientes y
   sus datos: alta/edición/baja con nombre, teléfono y notas.
-- **Puntos de fidelidad**: por cada $100 de compra el cliente gana 1 punto
-  (1 punto = $1). Se consulta y ajusta el saldo manualmente desde la ficha
-  del cliente (historial de puntos incluido).
+- **Puntos de fidelidad** (Configuración → Seguridad): además de activarlos
+  o apagarlos se define **cuánto vale 1 punto** en pesos y cuánto hay que
+  comprar para ganar un punto. El saldo de cada cliente se muestra en puntos
+  y en pesos (también en el ticket). Se consulta y ajusta el saldo
+  manualmente desde la ficha del cliente (historial de puntos incluido).
 - Los clientes se registran en automático al vender; aquí se gestionan a mano.
 
 ### 📦 4. Inventario (almacén con 5 vistas)
@@ -90,6 +92,14 @@ solo para la lógica de negocio, sobre **SQLite**.
 - **Exportar a Excel** (multi-hoja) **o CSV**.
 
 ### 🔐 Seguridad — clave maestra
+- **Inicio de sesión del programa — «Recordar usuario y clave en esta PC»**:
+  al escribir usuario y clave aparece la casilla; si se marca, al abrir de
+  nuevo el programa el usuario ya está puesto y solo se pulsa **Entrar**. La
+  clave no se guarda: se guarda un token firmado que deja de valer si cambia
+  la clave del negocio o si el programa se copia a otra PC. Desmarcar la
+  casilla y entrar hace que la PC lo olvide. El usuario maestro del
+  desarrollador no se recuerda. Mientras esté recordado, cualquiera que use
+  esta PC puede entrar: no activarlo en una PC compartida.
 - Se configura en el **primer arranque** con un asistente de bienvenida
   (pedir y confirmar clave, entrada oculta).
 - Se guarda **solo como hash PBKDF2-HMAC-SHA256 con sal** (200 000

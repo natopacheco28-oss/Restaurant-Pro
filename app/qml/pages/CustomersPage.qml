@@ -4,7 +4,8 @@ import QtQuick.Layouts
 import Theme
 import "../components"
 
-/* Clientes: alta, edición, baja y puntos de fidelidad (1 punto por $100 = $1).
+/* Clientes: alta, edición, baja y puntos de fidelidad (valor del punto en
+   Ajustes → Seguridad).
    Los clientes se registran en automático al vender; aquí se administran
    manualmente y se consulta/ajusta su saldo de puntos. */
 C.Page {
@@ -52,7 +53,10 @@ C.Page {
                        value: String(page.stats.visits); detail: "Compras acumuladas" }
             StatCard { Layout.fillWidth: true; title: "Puntos en circulación"; iconName: "star"; kind: "warning"
                        value: String(page.stats.points)
-                       detail: Clients.enabled ? "1 punto por cada $100" : "Programa de puntos apagado" }
+                       detail: Clients.enabled
+                               ? "Valen " + Clients.points_money(page.stats.points) +
+                                 " (1 punto = " + Clients.points_money(1) + ")"
+                               : "Programa de puntos apagado" }
         }
 
         Card {

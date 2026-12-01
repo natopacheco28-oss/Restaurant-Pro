@@ -46,8 +46,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "loyalty": {
         "enabled": False,        # puntos de fidelidad (Ajustes → Seguridad)
-        "pesos_per_point": 100,  # cada $100 de compra = 1 punto
-        "point_value": 1,        # 1 punto = $1 peso
+        "pesos_per_point": 100,  # pesos de compra para ganar 1 punto
+        "point_value": 1,        # cuánto vale 1 punto en pesos (editable)
     },
     "ui": {
         # SOLO existe el tema claro (se fuerza en application.py). La clave

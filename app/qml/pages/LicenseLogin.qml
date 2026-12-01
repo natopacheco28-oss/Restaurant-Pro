@@ -1,14 +1,20 @@
 import QtQuick
 import QtQuick.Controls as C
 import QtQuick.Layouts
+import "../components"
 /* Inicio de sesión LOCAL (sin internet) del Restaurante Pro.
    Ventana previa a la interfaz: verifica las credenciales de esta PC
    (del negocio, o del desarrollador si el software se movió/recién se
-   entrega). La licencia está vinculada al hardware (HWID). */
+   entrega). La licencia está vinculada al hardware (HWID).
+
+   «Recordar usuario y clave»: la casilla aparece al escribir usuario y
+   clave. Si se marca, al abrir de nuevo el programa el usuario ya está
+   puesto y basta con pulsar «Entrar». La clave nunca se guarda (se guarda
+   un token firmado que deja de valer si cambia la clave o la PC). */
 C.ApplicationWindow {
     id: loginWindow
     width: 420
-    height: 500
+    height: 540
     visible: true
     title: "Restaurante Pro — Inicio de sesión"
     color: "#16213E"
@@ -16,6 +22,9 @@ C.ApplicationWindow {
     signal loginAccepted()
 
     readonly property color accent: "#3B82F6"
+    // true mientras se muestra el usuario recordado sin tocar los campos
+    property bool rememberedMode: false
+    property string rememberedUser: ""
 
     ColumnLayout {
         anchors.fill: parent
@@ -69,6 +78,8 @@ C.ApplicationWindow {
                     border.color: userInput.activeFocus ? loginWindow.accent : "#33415E"
                 }
                 onAccepted: loginWindow._try()
+                onTextEdited: if (loginWindow.rememberedMode && text !== loginWindow.rememberedUser)
+                                  loginWindow.rememberedMode = false
             }
         }
 
@@ -82,7 +93,8 @@ C.ApplicationWindow {
                 Layout.fillWidth: true
                 height: 38
                 echoMode: TextInput.Password
-                placeholderText: "••••••"
+                placeholderText: loginWindow.rememberedMode ? "Clave recordada: solo pulsa Entrar"
+                                                            : "••••••"
                 font.pixelSize: 14
                 color: "#FFFFFF"
                 placeholderTextColor: "#6B7A99"
@@ -93,7 +105,71 @@ C.ApplicationWindow {
                     border.color: passInput.activeFocus ? loginWindow.accent : "#33415E"
                 }
                 onAccepted: loginWindow._try()
+                onTextEdited: if (text.length > 0) loginWindow.rememberedMode = false
             }
+        }
+
+        // Casilla «Recordar»: aparece al escribir usuario y clave (o si ya
+        // hay un usuario recordado, para poder desmarcarla y olvidarlo).
+        Item {
+            id: rememberRow
+            objectName: "rememberRow"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 24
+            visible: loginWindow.rememberedMode ||
+                     (userInput.text.trim().length > 0 && passInput.text.length > 0)
+
+            Row {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+
+                Rectangle {
+                    id: rememberBox
+                    objectName: "rememberBox"
+                    property bool checked: false
+                    width: 18
+                    height: 18
+                    radius: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: checked ? loginWindow.accent : "#1E2A4A"
+                    border.width: 1
+                    border.color: checked ? loginWindow.accent : "#4A5A7E"
+                    Icon {
+                        anchors.centerIn: parent
+                        name: "check"
+                        size: 14
+                        color: "#FFFFFF"
+                        visible: rememberBox.checked
+                    }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Recordar usuario y clave en esta PC"
+                    font.pixelSize: 13
+                    color: "#D5DDEE"
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: rememberBox.checked = !rememberBox.checked
+            }
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: "Recordar usuario y clave en esta PC"
+        }
+
+        Text {
+            id: rememberedHint
+            objectName: "rememberedHint"
+            Layout.fillWidth: true
+            visible: loginWindow.rememberedMode
+            text: rememberBox.checked
+                  ? "Usuario recordado en esta PC. Pulsa Entrar."
+                  : "Al entrar, esta PC dejará de recordar al usuario."
+            font.pixelSize: 11
+            color: "#93A3C4"
+            wrapMode: Text.WordWrap
         }
 
         Text {
@@ -143,19 +219,58 @@ C.ApplicationWindow {
     }
 
     function _try() {
-        var r = License.login(userInput.text.trim(), passInput.text)
+        var r
+        if (loginWindow.rememberedMode && passInput.text.length === 0)
+            r = License.login_remembered(rememberBox.checked)
+        else
+            r = License.login_with(userInput.text.trim(), passInput.text, rememberBox.checked)
         if (r.ok) {
-            errorLabel.text = ""
-            loginWindow.loginAccepted()
-            loginWindow.close()
+            if ((r.remember_notice || "").length > 0) {
+                // p. ej. el usuario maestro no se recuerda: avisar y seguir
+                errorLabel.color = "#FBBF24"
+                errorLabel.text = r.remember_notice
+                enterBtn.enabled = false
+                closeTimer.start()
+                return
+            }
+            loginWindow._accept()
         } else {
+            errorLabel.color = "#F87171"
             errorLabel.text = r.message || "Acceso denegado."
+            if (loginWindow.rememberedMode) {
+                // el recuerdo ya no vale (cambió la clave): pedirla
+                loginWindow.rememberedMode = false
+                rememberBox.checked = false
+            }
             passInput.selectAll()
             passInput.forceActiveFocus()
         }
     }
 
-    Component.onCompleted: userInput.forceActiveFocus()
+    function _accept() {
+        errorLabel.text = ""
+        loginWindow.loginAccepted()
+        loginWindow.close()
+    }
+
+    Timer {
+        id: closeTimer
+        interval: 2200
+        onTriggered: loginWindow._accept()
+    }
+
+    Component.onCompleted: {
+        var rem = License.remembered()
+        if (rem.active) {
+            loginWindow.rememberedUser = rem.username
+            userInput.text = rem.username
+            rememberBox.checked = true
+            loginWindow.rememberedMode = true
+            passInput.forceActiveFocus()
+        } else {
+            userInput.forceActiveFocus()
+        }
+    }
 
     onClosing: if (!License.logged) Qt.quit()
 }

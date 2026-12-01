@@ -25,7 +25,10 @@ DialogWindow {
         var rows = Clients.points_history(dialog.customerId)
         for (var i = 0; i < rows.length; i++)
             historyModel.append(rows[i])
-        pointsValue.text = currentPoints() + " puntos"
+        var pts = currentPoints()
+        pointsValue.text = pts + " puntos"
+        pointsMoney.text = "Valen " + Clients.points_money(parseInt(pts) || 0) +
+                           "  ·  1 punto = " + Clients.points_money(1)
     }
 
     function currentPoints() {
@@ -67,12 +70,22 @@ DialogWindow {
             Card {
                 Layout.fillWidth: true
                 title: "Saldo actual"
-                Text {
-                    id: pointsValue
-                    text: "0 puntos"
-                    font.pixelSize: 18
-                    font.weight: Font.Bold
-                    color: T.accent
+                Column {
+                    spacing: 4
+                    Text {
+                        id: pointsValue
+                        text: "0 puntos"
+                        font.pixelSize: 18
+                        font.weight: Font.Bold
+                        color: T.accent
+                    }
+                    Text {
+                        id: pointsMoney
+                        objectName: "pointsMoney"
+                        text: ""
+                        font.pixelSize: 12
+                        color: T.textSec
+                    }
                 }
             }
         }

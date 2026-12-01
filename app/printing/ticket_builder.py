@@ -181,6 +181,12 @@ def build_ticket_text(
         lines.append(_split_lr("Puntos ganados", f"+{points_earned}", width))
         lines.append(_split_lr("Balance de puntos", f"{points_balance} pts",
                                width))
+        if points_balance > 0:
+            from app.core.services.customer_service import loyalty_point_value
+
+            lines.append(_split_lr(
+                "Valor de sus puntos",
+                money(points_balance * loyalty_point_value(settings), currency), width))
 
     lines.append(SEP_MAIN * width)
 
