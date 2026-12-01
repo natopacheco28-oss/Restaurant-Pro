@@ -25,6 +25,12 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from app.core.network import firewall as fw  # noqa: E402
 
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
+# la consola de Windows es cp1252: sin esto, «→» tumba el script
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
 DIR = Path(r"C:\RPInstallTest")
 NAMES = [fw.RULE_PROGRAM, fw.RULE_TCP, fw.RULE_MDNS, fw.RULE_BROADCAST]
 failures: list[str] = []
@@ -105,7 +111,7 @@ def main() -> int:
             prof = ps(f"(Get-NetFirewallRule -DisplayName '{name}').Profile")
             port = ps(f"((Get-NetFirewallRule -DisplayName '{name}' | "
                       "Get-NetFirewallPortFilter).LocalPort) -join ','")
-            note(f"{name}: perfil={prof} puerto={port}")
+            print(f"{name}: perfil={prof} puerto={port}")
         fw.program_path = lambda: exe
         st = fw.check_status(5510)
         note("estado según el programa: " + str(st.get("message")))

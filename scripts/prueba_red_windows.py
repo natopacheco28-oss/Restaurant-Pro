@@ -27,6 +27,12 @@ from app.core.network import comanda_server as cs  # noqa: E402
 from app.core.network import netinfo  # noqa: E402
 
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
+# la consola de Windows es cp1252: sin esto, «→» tumba el script
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
 failures: list[str] = []
 
 
@@ -94,7 +100,7 @@ def main() -> int:
     real, discarded = netinfo.select(raw, primary)
     note(f"fuente={source} ({elapsed * 1000:.0f} ms), {len(raw)} IPv4, ruta={primary}")
     for r in raw:
-        note(f"leido: {r.alias!r} | {r.description!r} | {r.ip}/{r.prefix} tipo={r.if_type} "
+        print(f"leido: {r.alias!r} | {r.description!r} | {r.ip}/{r.prefix} tipo={r.if_type} "
              f"activo={r.up} puerta={r.has_gateway} metrica={r.metric}")
     for a in real:
         note(f"IP REAL: {a.ip} {a.kind_label} ({a.adapter_alias}) puerta="
@@ -122,12 +128,12 @@ def main() -> int:
             check("5510 queda en uso exclusivo", False)
         except OSError as exc:
             code = getattr(exc, "winerror", None) or exc.errno
-            note(f"bind sobre 5510 ocupado: {cs.describe_bind_error(exc)}")
+            print(f"bind sobre 5510 ocupado: {cs.describe_bind_error(exc)}")
             check("bind ocupado = error 10048/98", code in (10048, 98), str(code))
 
         first, settings = server()
         check("5510 ocupado → usa 5511", first.start() and first.port == 5511, str(first.port))
-        note("aviso: " + first.port_notice)
+        print("aviso: " + first.port_notice)
         check("aviso con el texto exacto", first.port_notice == cs.port_notice(5510, 5511))
         check("el alterno no se guarda", settings["comandas.port"] == 5510)
         try:
