@@ -1,6 +1,7 @@
 name: Restaurante Pro (tests + EXE de Windows)
 
-# Genera el .exe portable con PyInstaller en cada push a main y en tags v*.
+# Genera el .exe portable con PyInstaller (ZIP) y el instalador (Inno Setup)
+# en cada push a main y en tags v*.
 # El artefacto se sube siempre; en tags se crea además un Release de GitHub.
 on:
   push:
@@ -84,6 +85,23 @@ jobs:
       - name: Probar reglas del Firewall de Windows (real, se limpian al final)
         run: python scripts/prueba_firewall_windows.py dist/RestaurantePro/RestaurantePro.exe
 
+      - name: Probar red real de Windows (IP reales y puertos 5510-5515)
+        run: python scripts/prueba_red_windows.py
+
+      - name: Compilar instalador (Inno Setup)
+        shell: powershell
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { throw "No se encontro ISCC.exe" }
+          $ver = (python -c "from app.version import APP_VERSION; print(APP_VERSION)").Trim()
+          & $iscc "/DMyAppVersion=$ver" installer\RestaurantePro.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC fallo ($LASTEXITCODE)" }
+          Get-Item dist\installer\RestaurantePro-Setup.exe
+
+      - name: Probar instalador (silencioso; reglas creadas y borradas)
+        run: python scripts/prueba_instalador_windows.py dist/installer/RestaurantePro-Setup.exe
+
       - name: Empaquetar carpeta portable en ZIP
         shell: powershell
         run: |
@@ -98,7 +116,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RestaurantePro-Windows
-          path: ${{ env.ZIP_PATH }}
+          path: |
+            ${{ env.ZIP_PATH }}
+            dist/installer/RestaurantePro-Setup.exe
           retention-days: 30
 
       - name: Publicar Release (solo en tags v*)
@@ -106,4 +126,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" "$env:ZIP_PATH" --title "Restaurante Pro ${{ github.ref_name }}" --generate-notes
+          gh release create "${{ github.ref_name }}" "$env:ZIP_PATH" dist/installer/RestaurantePro-Setup.exe --title "Restaurante Pro ${{ github.ref_name }}" --generate-notes

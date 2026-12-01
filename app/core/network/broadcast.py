@@ -159,9 +159,9 @@ class BroadcastResponder:
         try:
             if self._addresses is not None:
                 return list(self._addresses())
-            from app.core.network.discovery import local_ipv4_addresses  # noqa: PLC0415
+            from app.core.network import netinfo  # noqa: PLC0415
 
-            return local_ipv4_addresses()
+            return [a.ip for a in netinfo.current()]
         except Exception:  # noqa: BLE001
             return []
 
@@ -233,12 +233,12 @@ class BroadcastResponder:
         return True
 
     def build_reply(self, source_ip: str) -> dict:
+        # SOLO IP reales (netinfo): nunca la de un adaptador virtual, aunque
+        # la petición haya entrado por él (p. ej. desde WSL o una VM).
         ips = [ip for ip in self._all_ips() if ip]
         ip = local_ip_towards(source_ip) if source_ip else ""
-        if not ip or ip.startswith("0."):
+        if ip not in ips:
             ip = ips[0] if ips else ""
-        if ip and ip not in ips and not ip.startswith("127."):
-            ips.insert(0, ip)
         try:
             port = int(self._tcp_port())
         except Exception:  # noqa: BLE001
@@ -251,7 +251,10 @@ class BroadcastResponder:
         ip = str(source[0])
         if not is_request(data) or not allowed_source(ip) or not self._rate_ok(ip):
             return None
-        return json.dumps(self.build_reply(ip), ensure_ascii=False).encode("utf-8")
+        reply = self.build_reply(ip)
+        if not reply["ips"]:
+            return None             # sin red local real: no hay nada que ofrecer
+        return json.dumps(reply, ensure_ascii=False).encode("utf-8")
 
     def _loop(self) -> None:
         while self._running.is_set():

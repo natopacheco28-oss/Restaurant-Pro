@@ -168,8 +168,11 @@ class TestComandaServer:
         assert any(t["name"] == "Terraza 1" for t in tables["tables"])
 
     def test_lan_ip_returns_string(self):
+        # IP real de la PC o «» (sin red local); NUNCA 127.0.0.1
+        from app.core.network.comanda_server import is_lan_candidate
+
         ip = lan_ip()
-        assert isinstance(ip, str) and len(ip) > 6
+        assert isinstance(ip, str) and (ip == "" or is_lan_candidate(ip))
 
 
 class TestIngredientTypes:

@@ -5,11 +5,12 @@ Pro Móvil (APK) la encuentre sin escribir la IP. La conexión manual por IP y
 puerto sigue funcionando igual: esto es solo un "letrero" en la red.
 
 Qué se publica (y nada más):
-    * nombre de instancia: «Restaurant Pro - <nombre de la caja>»
+    * nombre de instancia: «Restaurant Pro - <nombre de la caja>» (si no hay
+      nombre configurado, el nombre de la PC: cada PC se distingue sola)
       (si otra PC ya lo usa se anuncia «… - Caja (2)», «(3)»…)
     * puerto TCP REAL del servidor de comandas (``comandas.port``)
-    * direcciones IPv4 locales utilizables (sin loopback, 0.0.0.0, APIPA
-      169.254.x ni adaptadores virtuales si hay uno real)
+    * solo las IPv4 REALES de la PC (WiFi/Ethernet; ver netinfo.py): nunca
+      loopback, 169.254.x, 100.64.x ni adaptadores virtuales (WSL, Hyper-V…)
     * TXT exacto: ``app=restaurant-pro`` y ``protocol=2``
 
 NO se publican PIN, tokens, usuarios, nombre del negocio ni comandas.
@@ -27,7 +28,6 @@ Si mDNS falla, se registra un mensaje claro y el servidor TCP sigue igual.
 """
 from __future__ import annotations
 
-import ipaddress
 import os
 import re
 import socket
@@ -42,157 +42,68 @@ DEFAULT_LABEL = "Caja"
 TXT_PROPERTIES = {"app": "restaurant-pro", "protocol": "2"}
 
 # Cada cuánto se revisan las direcciones de red (cambio de WiFi, cable…).
-NETWORK_CHECK_SECONDS = 15.0
+NETWORK_CHECK_SECONDS = 5.0
+# Si entre dos revisiones pasó mucho más tiempo, la PC estuvo suspendida:
+# se vuelve a anunciar desde cero (los teléfonos olvidaron el anuncio).
+RESUME_GAP_SECONDS = 30.0
 # Espera máxima al retirar el anuncio (paquetes de despedida) al cerrar.
 WITHDRAW_TIMEOUT = 4.0
 # Consulta previa para saber si otra PC ya usa el nombre (ms por nombre).
 NAME_PROBE_MS = 1500
 MAX_NAME_TRIES = 9
 
-# Rangos que casi siempre son adaptadores VIRTUALES (VirtualBox host-only,
-# Docker/WSL/Hyper-V): los teléfonos no los alcanzan.
-_VIRTUAL_PREFIXES = ("192.168.56.", "192.168.99.") + tuple(
-    f"172.{n}." for n in range(17, 32))
-# Nombres de adaptador típicos de redes virtuales/VPN (ifaddr los expone).
-_VIRTUAL_NAMES = ("vethernet", "virtualbox", "vmware", "hyper-v", "docker",
-                  "wsl", "vbox", "veth", "br-", "virbr", "tailscale",
-                  "zerotier", "loopback")
-
-
 # ----------------------------------------------------------------------
-# Direcciones
+# Direcciones: TODO sale de netinfo.real_ipv4_addresses() (una sola regla
+# para panel, mDNS, broadcast y log). Los adaptadores virtuales (WSL,
+# Hyper-V, Docker, VPN…) nunca se anuncian ni se muestran.
 # ----------------------------------------------------------------------
+from app.core.network.netinfo import (  # noqa: E402
+    KIND_LABELS,
+    adapter_kind,
+    real_ipv4_addresses,
+)
+
 
 def is_usable_ipv4(ip: str) -> bool:
-    """IPv4 privada que un teléfono de la misma red puede alcanzar."""
-    try:
-        addr = ipaddress.IPv4Address(str(ip).strip())
-    except ValueError:
-        return False
-    return (addr.is_private and not addr.is_loopback and not addr.is_link_local
-            and not addr.is_unspecified and not addr.is_multicast
-            and not addr.is_reserved)
+    """IPv4 privada RFC 1918 utilizable (sin 127.x, 169.254.x, 100.64.x…)."""
+    from app.core.network.netinfo import ip_discard_reason  # noqa: PLC0415
+
+    return not ip_discard_reason(ip)
 
 
-def _primary_ipv4() -> str:
-    """IP del adaptador con la ruta principal (no envía paquetes)."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.connect(("10.255.255.255", 1))
-        return str(sock.getsockname()[0])
-    except OSError:
-        return ""
-    finally:
-        sock.close()
+def local_ipv4_details(verified: Optional[str] = None) -> list[dict]:
+    """IP REALES de esta PC como diccionarios para la interfaz."""
+    return [a.to_dict() for a in real_ipv4_addresses(verified)]
 
 
-def _adapter_ipv4() -> list[tuple[str, str]]:
-    """(ip, nombre de adaptador) de las interfaces con IPv4 asignada.
-
-    ``ifaddr`` (dependencia de zeroconf) solo devuelve adaptadores con
-    dirección: un adaptador desconectado no aparece o queda en 169.254.x,
-    que se descarta después.
-    """
-    out: list[tuple[str, str]] = []
-    try:
-        import ifaddr  # noqa: PLC0415
-
-        for adapter in ifaddr.get_adapters():
-            # «Descripción | nombre interno»: la descripción se muestra en
-            # Configuración; ambas sirven para reconocer WiFi/Ethernet/virtual.
-            label = f"{adapter.nice_name or ''} | {adapter.name or ''}"
-            for ip in adapter.ips:
-                if isinstance(ip.ip, str):
-                    out.append((ip.ip, label))
-    except Exception:
-        pass
-    return out
-
-
-_WIFI_WORDS = ("wi-fi", "wifi", "wireless", "wlan", "802.11", "wlp", "wlo")
-_ETHERNET_WORDS = ("ethernet", "gbe", "gigabit", "family controller", "pcie fe",
-                   "10/100", "lan ", "eth", "enp", "eno", "ens", "usb lan")
-
-
-def adapter_kind(label: str = "", ip: str = "") -> str:
-    """«wifi», «ethernet», «virtual» u «otro» según el nombre del adaptador."""
-    low = f" {label or ''} ".lower()
-    if any(word in low for word in _VIRTUAL_NAMES) or (
-            ip and str(ip).startswith(_VIRTUAL_PREFIXES) and not label):
-        return "virtual"
-    if any(word in low for word in _WIFI_WORDS):
-        return "wifi"
-    if any(word in low for word in _ETHERNET_WORDS):
-        return "ethernet"
-    if ip and str(ip).startswith(_VIRTUAL_PREFIXES):
-        return "virtual"
-    return "otro"
-
-
-KIND_LABELS = {"wifi": "WiFi", "ethernet": "Ethernet", "virtual": "Virtual",
-               "otro": "Red"}
-
-
-def local_ipv4_details(primary: Optional[str] = None,
-                       adapters: Optional[list[tuple[str, str]]] = None) -> list[dict]:
-    """TODAS las IPv4 utilizables de esta PC con su tipo de adaptador.
-
-    Orden: la de la ruta principal, luego las reales (Ethernet/WiFi/otras) y
-    al final las virtuales. La de la ruta principal NUNCA se toma como
-    virtual: es la que llega al router (p. ej. Ethernet detrás de un
-    conmutador de Hyper-V o una red de oficina 172.16–31.x).
-    """
-    primary = _primary_ipv4() if primary is None else primary
-    adapters = _adapter_ipv4() if adapters is None else adapters
-    labels: dict[str, str] = {}
-    for ip, label in adapters:
-        labels.setdefault(str(ip), str(label or ""))
-    out: list[dict] = []
-    seen: set[str] = set()
-
-    def add(ip: str, label: str, is_primary: bool) -> None:
-        ip = str(ip or "").strip()
-        if not is_usable_ipv4(ip) or ip in seen:
-            return
-        seen.add(ip)
-        kind = adapter_kind(label, ip)
-        if is_primary and kind == "virtual":
-            # p. ej. «vEthernet (Externo)»: Ethernet real puenteada por Hyper-V
-            kind = "ethernet" if "ethernet" in str(label).lower() else "otro"
-        shown = str(label or "").split(" | ")[0]
-        out.append({"ip": ip, "kind": kind, "kindLabel": KIND_LABELS[kind],
-                    "adapter": " ".join(shown.split())[:60],
-                    "primary": bool(is_primary), "virtual": kind == "virtual"})
-
-    if primary:
-        add(primary, labels.get(primary, ""), True)
-    for ip, label in adapters:
-        add(ip, label, False)
-    out.sort(key=lambda d: (not d["primary"], d["virtual"]))
-    return out
-
-
-def local_ipv4_addresses(primary: Optional[str] = None,
-                         adapters: Optional[list[tuple[str, str]]] = None) -> list[str]:
-    """IPv4 a anunciar, la de la ruta principal primero.
-
-    Descarta loopback, 0.0.0.0, APIPA y públicas. Los adaptadores virtuales
-    solo se usan si no hay ningún adaptador real con red. Con Ethernet y
-    WiFi a la vez se anuncian AMBAS.
-    """
-    details = local_ipv4_details(primary, adapters)
-    real = [d["ip"] for d in details if not d["virtual"]]
-    return real or [d["ip"] for d in details]
+def local_ipv4_addresses(verified: Optional[str] = None) -> list[str]:
+    """IP REALES a anunciar, la principal primero (vacía = sin red local)."""
+    return [a.ip for a in real_ipv4_addresses(verified)]
 
 
 # ----------------------------------------------------------------------
 # Nombres
 # ----------------------------------------------------------------------
 
-def instance_name(label: str = "") -> str:
-    """«Restaurant Pro - Caja»: máx. 63 bytes UTF-8, sin puntos ni control."""
+def default_label(hostname: Optional[str] = None) -> str:
+    """Nombre por defecto: el de la PC (DESKTOP-ABC12); «Caja» si no hay."""
+    try:
+        raw = hostname if hostname is not None else socket.gethostname()
+    except Exception:  # noqa: BLE001
+        raw = ""
+    raw = str(raw or "").split(".")[0]
+    raw = re.sub(r"[\x00-\x1f\x7f]", "", raw).strip()
+    return raw or DEFAULT_LABEL
+
+
+def instance_name(label: str = "", hostname: Optional[str] = None) -> str:
+    """«Restaurant Pro - <nombre>»: máx. 63 bytes UTF-8, sin puntos ni control.
+
+    Sin nombre configurado se usa el nombre de la PC (estable y distinto en
+    cada PC); si otra PC ya usa el mismo, se anuncia «… (2)».
+    """
     clean = re.sub(r"[\x00-\x1f\x7f]", "", str(label or "")).replace(".", " ")
-    clean = re.sub(r"\s+", " ", clean).strip() or DEFAULT_LABEL
+    clean = re.sub(r"\s+", " ", clean).strip() or default_label(hostname)
     name = f"{INSTANCE_PREFIX} - {clean}"
     while len(name.encode("utf-8")) > 63:
         name = name[:-1].rstrip()
@@ -270,6 +181,8 @@ class ServiceAdvertiser:
         self._factory = zeroconf_factory or _default_factory
         self._info_factory = service_info_factory or _default_service_info
         self._addresses = address_provider or local_ipv4_addresses
+        self._force = False             # reanudación: re-anunciar desde cero
+        self._last_check = time.monotonic()
         self._hostname = hostname
         self._interval = float(check_interval)
 
@@ -305,7 +218,7 @@ class ServiceAdvertiser:
                 if self._settings is not None else ""
         except Exception:
             value = ""
-        return str(value or DEFAULT_LABEL)
+        return str(value or "").strip() or default_label(self._hostname)
 
     # ---------------- API pública ----------------
     def publish(self, port: int) -> None:
@@ -330,7 +243,12 @@ class ServiceAdvertiser:
         else:
             self._reconcile()           # sin hilo: retirar aquí mismo
 
-    def refresh(self) -> None:
+    def refresh(self, force: bool = False) -> None:
+        """Revisar la red ya; ``force`` re-anuncia aunque nada cambie
+        (al volver de suspensión los teléfonos olvidaron el anuncio)."""
+        if force:
+            with self._lock:
+                self._force = True
         self._wake.set()
 
     def shutdown(self, timeout: float = WITHDRAW_TIMEOUT) -> None:
@@ -368,6 +286,12 @@ class ServiceAdvertiser:
                 stopping = self._stopping
             if stopping:
                 break
+            now = time.monotonic()
+            if now - self._last_check > max(RESUME_GAP_SECONDS, self._interval * 4):
+                _log().info("mDNS: la PC volvió de suspensión; se anuncia de nuevo.")
+                with self._lock:
+                    self._force = True
+            self._last_check = now
             self._reconcile()
             with self._lock:
                 if self._wake.is_set():
@@ -461,9 +385,11 @@ class ServiceAdvertiser:
                                  port=port)
                 return
 
-            name = instance_name(self.label())
+            name = instance_name(self.label(), self._hostname)
             key = (int(port), tuple(addresses), name)
-            if key == self._published_key:
+            with self._lock:
+                force, self._force = self._force, False
+            if key == self._published_key and not force:
                 return                  # ya publicado tal cual: no duplicar
 
             self._close()               # cambió puerto/red/nombre: re-anunciar

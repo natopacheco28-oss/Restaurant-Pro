@@ -414,6 +414,18 @@ C.ApplicationWindow {
         interval: 4000; running: true; repeat: false
         onTriggered: if (typeof Comandas !== "undefined") Comandas.startup_firewall_check()
     }
+    // Aviso al iniciar: puerto alterno (5511–5515) u otra copia ya abierta
+    Timer {
+        interval: 2500; running: true; repeat: false
+        onTriggered: {
+            if (typeof Comandas === "undefined") return
+            var c = Comandas.networkCfg
+            if (c.start_error)
+                window.showToast("Teléfonos", c.start_error, c.other_instance ? "info" : "error")
+            else if (c.port_notice)
+                window.showToast("Teléfonos", c.port_notice, "warning")
+        }
+    }
     Connections {
         target: typeof Comandas !== "undefined" ? Comandas : null
         function onFirewallPrompt(status) {

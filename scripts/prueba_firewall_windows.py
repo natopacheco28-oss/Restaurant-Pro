@@ -1,15 +1,18 @@
 """Prueba REAL del firewall de Windows (CI, runner con administrador).
 
 1. Crea una regla de BLOQUEO para el programa (como la que deja Windows si
-   se pulsa «Cancelar» en su aviso).
+   se pulsa «Cancelar» en su aviso) y reglas de la versión ANTERIOR (grupo
+   «Restaurant Pro», «Restaurant Pro - comandas (TCP n)»).
 2. Consulta el estado → debe faltar todo y reportar el bloqueo.
 3. Intenta el camino real con aviso UAC (ShellExecuteEx «runas»); en CI no
    hay escritorio interactivo, así que solo se informa el resultado.
-4. Aplica el MISMO script directamente (el runner ya es administrador).
-5. Consulta → TCP, UDP 5353 y UDP 5510 permitidos en CUALQUIER perfil
-   (Ethernet suele quedar «Pública»), solo desde la red local; bloqueo
-   desactivado. Antes se crean reglas antiguas (solo Privado/Dominio) para
-   comprobar que se detectan y se reemplazan.
+4. Aplica el MISMO script directamente (el runner ya es administrador): usa
+   netsh con las reglas «Restaurant Pro», «Restaurant Pro TCP» (5510-5515),
+   «Restaurant Pro mDNS» (UDP 5353), «Restaurant Pro broadcast» (UDP 5510)
+   y, para un puerto manual fuera del rango, «Restaurant Pro TCP <n>».
+5. Consulta → todo permitido en perfiles Privado+Público, solo desde la red
+   local; bloqueo desactivado; reglas antiguas borradas; reaplicar no
+   duplica.
 6. Limpia todo lo que creó.
 
 Uso:  python scripts/prueba_firewall_windows.py [ruta\\RestaurantePro.exe]
@@ -27,8 +30,10 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from app.core.network import firewall as fw  # noqa: E402
 
-BLOCK_NAME = "Restaurant Pro - PRUEBA bloqueo"
+BLOCK_NAME = "PRUEBA bloqueo Restaurant Pro"
+OLD_NAME = "Restaurant Pro - comandas (TCP 5517)"
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
+PORT = 5517           # puerto manual FUERA de 5510-5515 → regla extra
 
 
 def note(text: str, level: str = "notice") -> None:
@@ -37,7 +42,6 @@ def note(text: str, level: str = "notice") -> None:
     if CI:
         clean = str(text).replace("\n", " ").replace("%", "%25")
         print(f"::{level} title=Firewall::{clean}")
-PORT = 5517
 
 
 def ps(script: str) -> subprocess.CompletedProcess:
@@ -55,8 +59,20 @@ def direct_elevate(script_path: str, timeout: int) -> int:
     return proc.returncode
 
 
-def cleanup(exe: str) -> None:
-    ps(f"Get-NetFirewallRule -Group '{fw.RULE_GROUP}' -ErrorAction SilentlyContinue"
+NAMES = [fw.RULE_PROGRAM, fw.RULE_TCP, fw.RULE_MDNS, fw.RULE_BROADCAST,
+         fw.tcp_rule_name(PORT)]
+
+
+def count_named() -> str:
+    names = ", ".join(f"'{n}'" for n in NAMES)
+    return ps(f"@(Get-NetFirewallRule -DisplayName @({names}) "
+              "-ErrorAction SilentlyContinue).Count").stdout.strip()
+
+
+def cleanup() -> None:
+    for args in fw.netsh_delete_args(PORT):
+        subprocess.run(["netsh"] + args, capture_output=True, text=True)
+    ps(f"Get-NetFirewallRule -Group '{fw.LEGACY_GROUP}' -ErrorAction SilentlyContinue"
        " | Remove-NetFirewallRule")
     ps(f"Get-NetFirewallRule -DisplayName '{BLOCK_NAME}' -ErrorAction SilentlyContinue"
        " | Remove-NetFirewallRule")
@@ -79,24 +95,22 @@ def main() -> int:
             note(line, "error")
             failures.append(name)
 
-    cleanup(exe)
+    cleanup()
     try:
         made = ps(f"New-NetFirewallRule -DisplayName '{BLOCK_NAME}' -Direction Inbound "
                   f"-Action Block -Program '{exe}' -Profile Any | Out-Null")
         check("regla de bloqueo de prueba creada", made.returncode == 0, made.stderr[:200])
-        # reglas de la versión anterior: solo Privado/Dominio (no sirven si
-        # Windows marcó la red Ethernet como Pública)
-        old = ps(f"New-NetFirewallRule -DisplayName '{fw.tcp_rule_name(PORT)}' "
-                 f"-Group '{fw.RULE_GROUP}' -Direction Inbound -Action Allow -Protocol TCP "
-                 f"-LocalPort {PORT} -Program '{exe}' -Profile Private,Domain | Out-Null")
-        check("regla antigua (solo privada) creada", old.returncode == 0, old.stderr[:200])
+        old = ps(f"New-NetFirewallRule -DisplayName '{OLD_NAME}' "
+                 f"-Group '{fw.LEGACY_GROUP}' -Direction Inbound -Action Allow -Protocol TCP "
+                 f"-LocalPort {PORT} -Program '{exe}' -Profile Any | Out-Null")
+        check("regla de la versión anterior creada", old.returncode == 0, old.stderr[:200])
 
         st = fw.check_status(PORT)
         note("estado inicial:" + str(st.get("message")))
         check("consulta funciona sin errores", st.get("checked") is True)
-        check("detecta reglas faltantes o antiguas",
+        check("detecta reglas faltantes",
               st.get("tcp") is False and st.get("mdns") is False
-              and st.get("broadcast") is False)
+              and st.get("broadcast") is False and st.get("program") is False)
         check("detecta el bloqueo", int(st.get("blocks") or 0) >= 1, st.get("blocks"))
 
         uac = fw.apply_rules(PORT, elevate=lambda p, t: fw._shell_execute_elevated(p, 45))
@@ -108,31 +122,39 @@ def main() -> int:
 
         st = fw.check_status(PORT)
         note("estado final:" + str(st.get("message")))
-        check("TCP permitido", st.get("tcp") is True)
-        check("UDP 5353 permitido", st.get("mdns") is True)
-        check("UDP 5510 (broadcast) permitido", st.get("broadcast") is True)
+        for key in ("program", "tcp", "mdns", "broadcast"):
+            check(f"{key} permitido", st.get(key) is True)
         check("estado final OK", st.get("ok") is True, st.get("message"))
         check("bloqueo desactivado", int(st.get("blocks") or 0) == 0, st.get("blocks"))
+        left_old = ps(f"@(Get-NetFirewallRule -Group '{fw.LEGACY_GROUP}' "
+                      "-ErrorAction SilentlyContinue).Count").stdout.strip()
+        check("reglas de la versión anterior borradas", left_old == "0", left_old)
+        # los puertos alternos 5511–5515 quedan cubiertos por la regla del rango
+        st2 = fw.check_status(5513)
+        check("puerto alterno 5513 cubierto", st2.get("tcp") is True, st2.get("message"))
 
-        for name in (fw.tcp_rule_name(PORT), fw.RULE_MDNS, fw.RULE_BROADCAST):
-            prof = ps(f"(Get-NetFirewallRule -DisplayName '{name}').Profile")
+        for name in NAMES:
+            prof = ps(f"(Get-NetFirewallRule -DisplayName '{name}').Profile").stdout.strip()
             remote = ps(f"((Get-NetFirewallRule -DisplayName '{name}' | "
-                        "Get-NetFirewallAddressFilter).RemoteAddress) -join ','")
-            note(f"{name}: perfil={prof.stdout.strip()} remoto={remote.stdout.strip()}")
-            check(f"{name}: cualquier perfil", prof.stdout.strip() == "Any", prof.stdout.strip())
-            r = remote.stdout.strip()
+                        "Get-NetFirewallAddressFilter).RemoteAddress) -join ','").stdout.strip()
+            port = ps(f"((Get-NetFirewallRule -DisplayName '{name}' | "
+                      "Get-NetFirewallPortFilter).LocalPort) -join ','").stdout.strip()
+            note(f"{name}: perfil={prof} puerto={port} remoto={remote}")
+            check(f"{name}: perfiles Privado y Público",
+                  "Private" in prof and "Public" in prof, prof)
             check(f"{name}: solo red local",
-                  "LocalSubnet" in r and "192.168.0.0" in r and r.lower() != "any", r)
+                  "LocalSubnet" in remote and "192.168.0.0" in remote
+                  and remote.lower() != "any", remote)
+        tcp_port = ps(f"((Get-NetFirewallRule -DisplayName '{fw.RULE_TCP}' | "
+                      "Get-NetFirewallPortFilter).LocalPort) -join ','").stdout.strip()
+        check("Restaurant Pro TCP = 5510-5515", tcp_port == "5510-5515", tcp_port)
 
         again = fw.apply_rules(PORT, elevate=direct_elevate)
-        count = ps(f"@(Get-NetFirewallRule -Group '{fw.RULE_GROUP}').Count")
-        check("reaplicar no duplica reglas", again.get("ok") and count.stdout.strip() == "3",
-              count.stdout.strip())
+        check("reaplicar no duplica reglas", again.get("ok") and count_named() == "5",
+              count_named())
     finally:
-        cleanup(exe)
-        left = ps(f"@(Get-NetFirewallRule -Group '{fw.RULE_GROUP}' "
-                  "-ErrorAction SilentlyContinue).Count")
-        print("   reglas restantes tras limpiar:", left.stdout.strip())
+        cleanup()
+        print("   reglas restantes tras limpiar:", count_named())
 
     note("RESULTADO: " + ("TODO OK" if not failures else f"FALLOS: {failures}"),
          "notice" if not failures else "error")

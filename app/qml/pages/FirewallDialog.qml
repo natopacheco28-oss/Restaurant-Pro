@@ -62,16 +62,20 @@ DialogWindow {
                 id: rulesCol
                 anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
                 spacing: 6
-                Text { text: "Se permitirá, solo para este programa y solo desde la red local " +
-                             "(Ethernet o WiFi, aunque Windows la marque como «Pública»):"
+                Text { text: "Se permitirá, solo desde la red local (Ethernet o WiFi, aunque " +
+                             "Windows la marque como «Pública»):"
                        font.pixelSize: 12; color: T.textSec; wrapMode: Text.WordWrap
                        Layout.fillWidth: true }
+                RuleLine { ok: !!dialog.st.program
+                           text: "Restaurant Pro (este programa)" }
                 RuleLine { ok: !!dialog.st.tcp
-                           text: "TCP " + (dialog.st.port || 5510) + " — comandas de la APK" }
+                           text: ((dialog.st.port || 5510) >= 5510 && (dialog.st.port || 5510) <= 5515
+                                  ? "TCP 5510–5515" : "TCP " + dialog.st.port) +
+                                 " — comandas de los teléfonos" }
                 RuleLine { ok: !!dialog.st.mdns
                            text: "UDP 5353 — detección automática (mDNS)" }
                 RuleLine { ok: !!dialog.st.broadcast
-                           text: "UDP 5510 — detección por broadcast (PC por cable)" }
+                           text: "UDP 5510 — detección por broadcast" }
                 RuleLine {
                     visible: (dialog.st.blocks || 0) > 0
                     ok: false

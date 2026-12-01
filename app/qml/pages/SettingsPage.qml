@@ -660,117 +660,30 @@ C.Page {
                             Field {
                                 id: portField
                                 Layout.preferredWidth: 100
-                                text: String(Comandas.networkCfg.port)
+                                text: String(Comandas.networkCfg.preferred_port || 5510)
                                 validator: IntValidator { bottom: 1024; top: 65535 }
                                 onEditingFinished: {
-                                    SettingsCtl.set("comandas.port",
-                                                    parseInt(text || "5510"))
-                                    Comandas.restart_server()
+                                    var want = parseInt(text || "5510")
+                                    if (want === (Comandas.networkCfg.preferred_port || 5510)) return
+                                    SettingsCtl.set("comandas.port", want)
+                                    var r = Comandas.restart_server()
+                                    Bridge.notify("Cocina / Red", r.message || "",
+                                                  r.ok ? "success" : "error")
                                     // la regla TCP depende del puerto: revisar de nuevo
                                     if (Comandas.firewall.supported) Comandas.check_firewall()
                                 }
                             }
-                            Item { Layout.fillWidth: true }
-                        }
-
-                        // ---- TODAS las IP de esta PC (Ethernet, WiFi, …) ----
-                        Rectangle {
-                            id: ipBox
-                            objectName: "ipBox"
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: ipCol.implicitHeight + 20
-                            radius: Theme.buttonRadius
-                            color: T.subtle
-                            border.width: 1
-                            border.color: T.border
-                            property var rows: Comandas.networkCfg.addresses || []
-                            ColumnLayout {
-                                id: ipCol
-                                anchors { left: parent.left; right: parent.right
-                                          top: parent.top; margins: 10 }
-                                spacing: 6
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-                                    Icon { name: "network"; size: 16; color: T.accent }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: ipBox.rows.length > 1
-                                              ? "IP de esta PC para la APK — sirve cualquiera que esté en la misma red que el teléfono:"
-                                              : "IP de esta PC para la APK:"
-                                        font.pixelSize: 13; font.weight: Font.DemiBold
-                                        color: T.text; wrapMode: Text.WordWrap
-                                    }
-                                    AppButton {
-                                        variant: "ghost"; size: "small"
-                                        iconName: "refresh-cw"; text: "Actualizar"
-                                        onClicked: Comandas.networkCfgChanged()
-                                    }
-                                }
-                                Text {
-                                    visible: ipBox.rows.length === 0
-                                    Layout.fillWidth: true
-                                    text: "Esta PC no tiene una red local IPv4 (cable o WiFi). " +
-                                          "Conéctala al router y pulsa «Actualizar»."
-                                    font.pixelSize: 12; color: T.warningText
-                                    wrapMode: Text.WordWrap
-                                }
-                                Repeater {
-                                    model: ipBox.rows
-                                    delegate: RowLayout {
-                                        objectName: "ipRow"
-                                        Layout.fillWidth: true
-                                        spacing: 10
-                                        Icon {
-                                            name: modelData.kind === "wifi" ? "wifi"
-                                                : modelData.kind === "ethernet" ? "ethernet-port"
-                                                : modelData.kind === "virtual" ? "server" : "network"
-                                            size: 16
-                                            color: modelData.virtual ? T.textMuted : T.accent
-                                        }
-                                        Text {
-                                            text: modelData.ip + "  :  " + Comandas.networkCfg.port
-                                            font.pixelSize: 14
-                                            font.weight: Font.DemiBold
-                                            font.family: "monospace"
-                                            color: modelData.virtual ? T.textSec : T.text
-                                            Layout.preferredWidth: 210
-                                        }
-                                        StatusBadge {
-                                            text: modelData.kindLabel
-                                            kind: modelData.virtual ? "neutral" : "info"
-                                            dot: false
-                                        }
-                                        StatusBadge {
-                                            visible: !!modelData.confirmed
-                                            text: "Verificada: una APK ya se conectó"
-                                            kind: "success"
-                                        }
-                                        StatusBadge {
-                                            visible: !modelData.confirmed && !!modelData.best
-                                            text: "Recomendada"
-                                            kind: "success"
-                                            dot: false
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: modelData.virtual
-                                                  ? "Adaptador virtual: los teléfonos normalmente no llegan aquí"
-                                                  : (modelData.adapter || "")
-                                            font.pixelSize: 11; color: T.textSec
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Si escribes la IP a mano, elige la que empiece igual que la del " +
-                                          "teléfono (p. ej. teléfono 192.168.1.23 → PC 192.168.1.x)."
-                                    font.pixelSize: 11; color: T.textSec
-                                    wrapMode: Text.WordWrap
-                                }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Normal: 5510. Si otro programa lo ocupa, se usa solo " +
+                                      "el siguiente libre (5511–5515)."
+                                font.pixelSize: 11; color: T.textSec
+                                wrapMode: Text.WordWrap
                             }
                         }
+
+                        // ---- Conexión con el teléfono: SOLO IP reales ----
+                        PhoneConnectionPanel {}
 
                         RowLayout {
                             spacing: 10
@@ -847,7 +760,8 @@ C.Page {
                                         id: discoveryName
                                         objectName: "discoveryName"
                                         Layout.preferredWidth: 180
-                                        text: Comandas.networkCfg.discovery_name || "Caja"
+                                        text: Comandas.networkCfg.discovery_name || ""
+                                        placeholderOverride: Comandas.networkCfg.discovery_default_name || ""
                                         maximumLength: 40
                                         enabled: discoveryToggle.checked
                                         onEditingFinished: {
@@ -860,7 +774,9 @@ C.Page {
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: "Usa un nombre distinto en cada PC (Caja, Barra, Terraza…)."
+                                        text: "Vacío = nombre de esta PC (" +
+                                              (Comandas.networkCfg.discovery_default_name || "") +
+                                              "). Usa un nombre distinto en cada PC (Caja, Barra…)."
                                         font.pixelSize: 11; color: T.textSec
                                         wrapMode: Text.WordWrap
                                     }
@@ -913,58 +829,6 @@ C.Page {
                                         color: parent.bst.state === "listening" ? T.successText
                                              : parent.bst.state === "error" ? T.warningText : T.textSec
                                         wrapMode: Text.WordWrap
-                                    }
-                                }
-                                // ---- Firewall de Windows (solo Windows) ----
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    visible: !!Comandas.firewall.supported
-                                    Layout.preferredHeight: 1
-                                    color: T.border
-                                }
-                                RowLayout {
-                                    objectName: "firewallRow"
-                                    // revisión inicial en segundo plano (solo Windows)
-                                    Component.onCompleted: if (Comandas.firewall.supported
-                                                               && !Comandas.firewall.checked
-                                                               && !Comandas.firewall.busy)
-                                                               Comandas.check_firewall()
-                                    Layout.fillWidth: true
-                                    visible: !!Comandas.firewall.supported
-                                    spacing: 8
-                                    Icon {
-                                        name: !Comandas.firewall.checked ? "shield"
-                                            : Comandas.firewall.ok ? "shield-check" : "shield-alert"
-                                        size: 16
-                                        color: !Comandas.firewall.checked ? T.textMuted
-                                             : Comandas.firewall.ok ? T.success : T.warning
-                                        Layout.alignment: Qt.AlignTop
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: Comandas.firewall.busy ? "Firewall de Windows: revisando…"
-                                              : Comandas.firewall.checked ? Comandas.firewall.message
-                                              : "Firewall de Windows: sin revisar."
-                                        font.pixelSize: 12
-                                        color: Comandas.firewall.checked && !Comandas.firewall.ok
-                                               ? T.warningText : T.textSec
-                                        wrapMode: Text.WordWrap
-                                    }
-                                    AppButton {
-                                        variant: "secondary"
-                                        size: "small"
-                                        iconName: "refresh-cw"
-                                        text: "Revisar"
-                                        enabled: !Comandas.firewall.busy
-                                        onClicked: Comandas.check_firewall()
-                                    }
-                                    AppButton {
-                                        objectName: "firewallConfigure"
-                                        size: "small"
-                                        iconName: "shield-check"
-                                        text: "Configurar firewall…"
-                                        enabled: !Comandas.firewall.busy
-                                        onClicked: window.openFirewall(Comandas.firewall)
                                     }
                                 }
                                 CheckBox {

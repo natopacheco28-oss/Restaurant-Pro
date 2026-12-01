@@ -80,10 +80,19 @@ def _selftest_mdns(out_path: str) -> int:
             ["192.168.1.50"])
         lines.append(f"zeroconf {zeroconf.__version__} OK")
         lines.append(f"servicio {info.name} puerto {info.port} TXT {info.properties}")
-        lines.append(f"IPv4 locales: {discovery.local_ipv4_addresses()}")
-        for d in discovery.local_ipv4_details():
-            lines.append(f"  adaptador {d['kindLabel']}: {d['ip']} ({d['adapter']})"
-                         + (" principal" if d["primary"] else ""))
+        from app.core.network import netinfo
+
+        raw, source = netinfo.collect_raw()
+        real, discarded = netinfo.select(raw, netinfo.route_primary_ipv4())
+        lines.append(f"red: fuente {source}, {len(raw)} IPv4 leidas")
+        for a in real:
+            lines.append(f"  IP real {a.ip}/{a.prefix} {a.kind_label} ({a.adapter_alias}; "
+                         f"{a.description}) puerta={a.has_default_gateway} "
+                         f"metrica={a.route_metric}" + (" PRINCIPAL" if a.primary else ""))
+        for d in discarded:
+            lines.append(f"  descartado: {d['adapter']} {d['ip']} - {d['reason']}")
+        if not real:
+            lines.append("  Sin red local")
     except Exception as exc:  # noqa: BLE001
         lines.append(f"ERROR: {type(exc).__name__}: {exc}")
         code = 3
@@ -94,14 +103,18 @@ def _selftest_mdns(out_path: str) -> int:
 
         from app.core.network import broadcast, discovery
 
+        real_ips = discovery.local_ipv4_addresses()
         resp = broadcast.BroadcastResponder(None, force_enabled=True, udp_port=0,
                                             tcp_port=lambda: 5510,
-                                            name=lambda: "Restaurant Pro - CI")
+                                            name=lambda: "Restaurant Pro - CI",
+                                            # sin red real el responder calla:
+                                            # para esta prueba se usa una IP fija
+                                            addresses=lambda: real_ips or ["192.168.1.50"])
         if not resp.start():
             raise RuntimeError(resp.status().get("message"))
         try:
             targets = [("127.0.0.1", True)] + [
-                (ip, False) for ip in discovery.local_ipv4_addresses()]
+                (ip, False) for ip in real_ips]
             for ip, required in targets:
                 sock = _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM)
                 sock.settimeout(3)

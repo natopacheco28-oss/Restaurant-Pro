@@ -1,4 +1,4 @@
-"""Detección por broadcast UDP + lista de IP (Ethernet/WiFi) de la PC.
+"""Detección por broadcast UDP (respaldo de mDNS).
 
 Problema real: con la PC conectada por CABLE la APK no la encontraba. El
 router no pasaba el multicast (mDNS) entre Ethernet y WiFi, el firewall
@@ -13,83 +13,9 @@ import time
 import pytest
 
 from app.core.network import broadcast as bc
-from app.core.network.discovery import (
-    adapter_kind,
-    local_ipv4_addresses,
-    local_ipv4_details,
-)
 
 
-# ----------------------------------------------------------------------
-# IP de la PC: Ethernet, WiFi, virtuales
-# ----------------------------------------------------------------------
-
-ADAPTERS = [
-    ("192.168.1.40", "Realtek PCIe GbE Family Controller | {A1}"),
-    ("192.168.1.77", "Intel(R) Wi-Fi 6 AX201 160MHz | {B2}"),
-    ("172.24.0.1", "Hyper-V Virtual Ethernet Adapter | vEthernet (Default Switch)"),
-    ("192.168.56.1", "VirtualBox Host-Only Ethernet Adapter | {C3}"),
-    ("169.254.10.2", "Bluetooth Device (PAN) | {D4}"),
-    ("127.0.0.1", "Loopback | lo"),
-]
-
-
-class TestAddresses:
-    def test_ethernet_and_wifi_both_listed_and_announced(self):
-        details = local_ipv4_details("192.168.1.40", ADAPTERS)
-        ips = [d["ip"] for d in details]
-        assert ips[:2] == ["192.168.1.40", "192.168.1.77"]
-        assert details[0]["kind"] == "ethernet" and details[0]["primary"]
-        assert details[1]["kind"] == "wifi"
-        # virtuales al final, APIPA/loopback fuera
-        assert set(ips[2:]) == {"172.24.0.1", "192.168.56.1"}
-        assert all(d["virtual"] for d in details[2:])
-        assert "169.254.10.2" not in ips and "127.0.0.1" not in ips
-        # mDNS anuncia las dos reales (no las virtuales)
-        assert local_ipv4_addresses("192.168.1.40", ADAPTERS) == \
-            ["192.168.1.40", "192.168.1.77"]
-
-    def test_adapter_shown_without_internal_name(self):
-        d = local_ipv4_details("192.168.1.40", ADAPTERS)[0]
-        assert d["adapter"] == "Realtek PCIe GbE Family Controller"
-        assert d["kindLabel"] == "Ethernet"
-
-    def test_primary_behind_hyperv_switch_is_not_dropped(self):
-        # Ethernet real puenteada por Hyper-V («vEthernet (Externo)»)
-        adapters = [("192.168.0.15", "Hyper-V Virtual Ethernet Adapter | vEthernet (Externo)"),
-                    ("192.168.0.80", "Intel Wi-Fi | {X}")]
-        details = local_ipv4_details("192.168.0.15", adapters)
-        assert details[0]["ip"] == "192.168.0.15" and not details[0]["virtual"]
-        assert details[0]["kind"] == "ethernet"
-        assert local_ipv4_addresses("192.168.0.15", adapters)[0] == "192.168.0.15"
-
-    def test_office_network_172_is_kept_when_primary(self):
-        adapters = [("172.20.5.9", "Intel Ethernet I219-LM | {E}")]
-        assert local_ipv4_addresses("172.20.5.9", adapters) == ["172.20.5.9"]
-
-    def test_only_virtual_still_returned(self):
-        adapters = [("192.168.56.1", "VirtualBox Host-Only | {C}")]
-        assert local_ipv4_addresses("", adapters) == ["192.168.56.1"]
-
-    @pytest.mark.parametrize("label,kind", [
-        ("Intel(R) Wi-Fi 6 AX201", "wifi"),
-        ("Qualcomm Atheros 802.11ac Wireless", "wifi"),
-        ("wlp2s0", "wifi"),
-        ("Realtek PCIe GbE Family Controller", "ethernet"),
-        ("Intel(R) Ethernet Connection I219-V", "ethernet"),
-        ("enp3s0", "ethernet"),
-        ("vEthernet (WSL)", "virtual"),
-        ("VMware Virtual Ethernet Adapter for VMnet8", "virtual"),
-        ("Tailscale Tunnel", "virtual"),
-        ("Algo desconocido", "otro"),
-    ])
-    def test_adapter_kind(self, label, kind):
-        assert adapter_kind(label, "192.168.1.5") == kind
-
-    def test_windows_mobile_hotspot_is_valid(self):
-        # «Zona con cobertura inalámbrica móvil» de Windows: 192.168.137.1
-        adapters = [("192.168.137.1", "Microsoft Wi-Fi Direct Virtual Adapter #2 | {H}")]
-        assert local_ipv4_addresses("", adapters) == ["192.168.137.1"]
+# Las IP de la PC (solo reales) se prueban en tests/test_red_real.py
 
 
 # ----------------------------------------------------------------------

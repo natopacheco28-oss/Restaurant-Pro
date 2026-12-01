@@ -66,21 +66,41 @@ def test_is_lan_candidate(ip, ok):
     assert is_lan_candidate(ip) is ok
 
 
+def _fake_net(monkeypatch, items, primary=""):
+    from app.core.network import netinfo
+
+    monkeypatch.setattr(netinfo, "collect_raw", lambda: (list(items), "prueba"))
+    monkeypatch.setattr(netinfo, "route_primary_ipv4", lambda: primary)
+
+
 def test_best_lan_ip_prefiere_la_confirmada(monkeypatch):
-    monkeypatch.setattr(comanda_server, "lan_ip", lambda: "192.168.1.20")
+    from app.core.network.netinfo import RawIp
+
+    _fake_net(monkeypatch, [
+        RawIp("192.168.1.20", 24, "Wi-Fi", "Intel Wi-Fi 6", 71, True, True, 35),
+        RawIp("192.168.0.50", 24, "Ethernet", "Realtek PCIe GbE", 6, True, False, 25)],
+        "192.168.1.20")
     assert best_lan_ip("192.168.0.50") == "192.168.0.50"
     assert best_lan_ip("") == "192.168.1.20"
     assert best_lan_ip("127.0.0.1") == "192.168.1.20"   # confirmada inválida
+    assert best_lan_ip("10.9.9.9") == "192.168.1.20"    # confirmada que ya no existe
 
 
 def test_best_lan_ip_descarta_virtuales_y_apipa(monkeypatch):
-    monkeypatch.setattr(comanda_server, "lan_ip", lambda: "127.0.0.1")
-    monkeypatch.setattr(comanda_server, "lan_ips", lambda: [
-        "169.254.3.4", "192.168.56.1", "172.24.80.1", "192.168.1.20"])
+    from app.core.network.netinfo import RawIp
+
+    _fake_net(monkeypatch, [
+        RawIp("169.254.3.4", 16, "Ethernet 2", "Realtek USB GbE", 6, True, False, 25),
+        RawIp("192.168.56.1", 24, "Ethernet 3", "VirtualBox Host-Only Ethernet Adapter",
+              6, True, False, 25),
+        RawIp("172.24.80.1", 20, "vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter",
+              6, True, False, 5000),
+        RawIp("192.168.1.20", 24, "Wi-Fi", "Intel Wi-Fi 6", 71, True, True, 35)])
     assert best_lan_ip() == "192.168.1.20"
 
 
 def test_best_lan_ip_sin_red(monkeypatch):
-    monkeypatch.setattr(comanda_server, "lan_ip", lambda: "127.0.0.1")
-    monkeypatch.setattr(comanda_server, "lan_ips", lambda: ["127.0.0.1"])
-    assert best_lan_ip() == "127.0.0.1"
+    from app.core.network.netinfo import RawIp
+
+    _fake_net(monkeypatch, [RawIp("127.0.0.1", 8, "Loopback Pseudo-Interface 1", "", 24)])
+    assert best_lan_ip() == ""          # nunca 127.0.0.1

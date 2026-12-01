@@ -398,9 +398,11 @@ class TestStaffRolesAndLogin:
     def test_lan_ips(self):
         from app.core.network.comanda_server import lan_ips
 
-        ips = lan_ips()
-        assert isinstance(ips, list) and len(ips) >= 1
-        assert all(not ip.startswith("127.") for ip in ips)
+        from app.core.network.comanda_server import is_lan_candidate
+
+        ips = lan_ips()      # solo IP reales (puede estar vacía sin red)
+        assert isinstance(ips, list)
+        assert all(is_lan_candidate(ip) for ip in ips)
 
 
 class TestStaffDelete:

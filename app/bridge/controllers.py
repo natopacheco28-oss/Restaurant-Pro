@@ -1750,50 +1750,58 @@ class ComandaController(_Base):
         return self.guarded(run)
 
     def _network_cfg(self) -> dict:
+        """Panel «Conexión con el teléfono»: SOLO IP reales (WiFi/Ethernet).
+
+        Las IP de adaptadores virtuales (WSL, Hyper-V, Docker, VPN…) nunca
+        llegan aquí: netinfo las descarta y solo las anota en el log.
+        """
         server = getattr(self.ctx, "comanda_server", None)
-        confirmed = str(getattr(server, "confirmed_ip", "") or "")
         try:
-            from app.core.network.comanda_server import best_lan_ip
+            from app.core.network import netinfo
 
-            # UNA sola IP: la que ya usó una APK o la de la red principal
-            # (antes se listaban todos los adaptadores, incluso virtuales).
-            ip = best_lan_ip(confirmed)
+            real = netinfo.current()
+            confirmed = netinfo.verified_ip()
         except Exception:
-            ip = "127.0.0.1"
-        # TODAS las IP utilizables (Ethernet, WiFi, …): la APK puede llegar
-        # por cualquiera de la misma red; se muestran todas con su tipo.
-        try:
-            from app.core.network.discovery import local_ipv4_details
-
-            details = local_ipv4_details()
-        except Exception:
-            details = []
+            real, confirmed = [], ""
         addresses = []
-        for d in details:
-            addresses.append(dict(d, confirmed=bool(confirmed) and d["ip"] == confirmed,
-                                  best=d["ip"] == ip))
-        if ip and not ip.startswith("127.") and ip not in [d["ip"] for d in addresses]:
-            addresses.insert(0, {"ip": ip, "kind": "otro", "kindLabel": "Red",
-                                 "adapter": "", "primary": False, "virtual": False,
-                                 "confirmed": bool(confirmed) and ip == confirmed,
-                                 "best": True})
-        addresses.sort(key=lambda d: (not d.get("best"), bool(d.get("virtual"))))
+        for a in real:
+            d = a.to_dict()
+            d.update(confirmed=bool(confirmed) and a.ip == confirmed, best=a.primary)
+            addresses.append(d)
+        primary = addresses[0] if addresses else None
+        settings = self.ctx.settings
         return {
-            "ip": ip,
-            "ips": [d["ip"] for d in addresses] or [ip],
+            "ip": primary["ip"] if primary else "",
+            "kindLabel": primary["kindLabel"] if primary else "",
+            "has_network": primary is not None,
+            "ips": [d["ip"] for d in addresses],
             "addresses": addresses,
             "broadcast": (server.broadcast_status()
                           if server is not None and hasattr(server, "broadcast_status")
                           else {"state": "unavailable", "message": "", "port": 0}),
-            "ip_confirmed": bool(confirmed) and ip == confirmed,
+            "ip_confirmed": bool(primary and primary["confirmed"]),
             "port": int(server.port) if server else 5510,
+            "preferred_port": int(getattr(server, "preferred_port", 0) or
+                                  settings.get("comandas.port", 5510) or 5510),
+            "port_notice": str(getattr(server, "port_notice", "") or ""),
+            "start_error": str(getattr(server, "start_error", "") or ""),
+            "other_instance": bool(getattr(server, "other_instance", False)),
             "running": bool(server.is_running()) if server else False,
-            "token": str(self.ctx.settings.get("comandas.token", "") or ""),
-            "discovery_enabled": bool(self.ctx.settings.get("comandas.discovery", True)),
-            "discovery_name": str(self.ctx.settings.get("comandas.discovery_name", "")
-                                  or "Caja"),
+            "token": str(settings.get("comandas.token", "") or ""),
+            "discovery_enabled": bool(settings.get("comandas.discovery", True)),
+            "discovery_name": str(settings.get("comandas.discovery_name", "") or ""),
+            "discovery_default_name": self._default_discovery_name(),
             "discovery": self._discovery_status(),
         }
+
+    @staticmethod
+    def _default_discovery_name() -> str:
+        try:
+            from app.core.network.discovery import default_label
+
+            return default_label()
+        except Exception:
+            return "Caja"
 
     def _discovery_status(self) -> dict:
         server = getattr(self.ctx, "comanda_server", None)
@@ -1807,8 +1815,7 @@ class ComandaController(_Base):
     # iniciar) y Windows muestra su aviso de administrador (UAC).
     def _fw_target(self) -> tuple[int, str]:
         cfg = self._network_cfg()
-        ip = str(cfg.get("ip") or "")
-        return int(cfg.get("port") or 5510), ("" if ip.startswith("127.") else ip)
+        return int(cfg.get("port") or 5510), str(cfg.get("ip") or "")
 
     def _get_firewall(self) -> dict:
         from app.core.network import firewall as fw
@@ -1871,8 +1878,24 @@ class ComandaController(_Base):
         if not fw.is_windows():
             return _fail("El firewall solo se configura en Windows.")
         port, ip = self._fw_target()
-        if not self._fw_start(lambda: fw.apply_rules(port, ip, bool(make_private)),
-                              "apply"):
+        category = str(self._firewall.get("category") or "")
+        if not self._fw_start(lambda: fw.apply_rules(port, ip, bool(make_private),
+                                                     category=category), "apply"):
+            return _fail("Ya se está configurando el firewall.")
+        return _ok(message="Acepta el aviso de Windows para continuar…")
+
+    @Slot(result="QVariantMap")
+    def make_network_private(self) -> dict:
+        """Marca la red actual como «Privada» (el usuario ya confirmó; Windows
+        pedirá permiso de administrador). Nunca desactiva el firewall."""
+        from app.core.network import firewall as fw
+
+        if not fw.is_windows():
+            return _fail("Solo disponible en Windows.")
+        _port, ip = self._fw_target()
+        if not ip:
+            return _fail("Esta PC no está conectada al WiFi o cable del restaurante.")
+        if not self._fw_start(lambda: fw.set_network_private(ip), "apply"):
             return _fail("Ya se está configurando el firewall.")
         return _ok(message="Acepta el aviso de Windows para continuar…")
 
@@ -1893,7 +1916,8 @@ class ComandaController(_Base):
         def run():
             from app.core.network.discovery import instance_name
 
-            label = str(name or "").strip()[:40] or "Caja"
+            # vacío = nombre de la PC (cada PC se distingue sola)
+            label = str(name or "").strip()[:40]
             self.ctx.settings.set("comandas.discovery", bool(enabled))
             self.ctx.settings.set("comandas.discovery_name", label)
             server = getattr(self.ctx, "comanda_server", None)
@@ -1931,10 +1955,12 @@ class ComandaController(_Base):
             if not server.enabled:
                 return {"message": "Servidor de comandas desactivado."}
             if started:
+                if getattr(server, "port_notice", ""):
+                    return {"message": server.port_notice}
                 return {"message": f"Servidor de comandas activo en el puerto "
                                    f"{server.port}."}
-            return {"message": f"No se pudo abrir el puerto {server.port} "
-                               "(¿otro proceso lo usa?)."}
+            raise RuntimeError(getattr(server, "start_error", "") or
+                               f"No se pudo abrir el puerto {server.port}.")
 
         payload = self.guarded(run)
         self.networkCfgChanged.emit()

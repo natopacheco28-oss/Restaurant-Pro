@@ -110,7 +110,9 @@ def make_adv(settings=None, net=None, network=None, fail_register=None,
             raise factory_error
         return FakeZeroconf(registry, addresses, network, fail_register)
 
-    adv = ServiceAdvertiser(settings if settings is not None else FakeSettings(),
+    if settings is None:
+        settings = FakeSettings({"comandas.discovery_name": "Caja"})
+    adv = ServiceAdvertiser(settings,
                             zeroconf_factory=factory,
                             service_info_factory=FakeInfo,
                             address_provider=net or Net(["192.168.1.50"]),
@@ -151,33 +153,42 @@ class TestAddresses:
     def test_accepts_private_lan(self, ip):
         assert is_usable_ipv4(ip) is True
 
-    def test_primary_first_filters_and_dedupes(self):
-        result = local_ipv4_addresses(
-            "192.168.1.20",
-            [("127.0.0.1", "loopback"), ("169.254.3.3", "ethernet 2"),
-             ("192.168.1.20", "wi-fi"), ("10.0.0.8", "ethernet"),
-             ("0.0.0.0", "x"), ("8.8.4.4", "x")])
-        assert result == ["192.168.1.20", "10.0.0.8"]
+    @pytest.mark.parametrize("ip", ["100.64.0.1", "100.101.3.4"])
+    def test_rejects_tailscale_cgnat(self, ip):
+        assert is_usable_ipv4(ip) is False
 
-    def test_virtual_adapters_only_as_fallback(self):
-        adapters = [("172.17.0.1", "docker0"), ("192.168.56.1", "virtualbox host-only"),
-                    ("192.168.0.30", "vEthernet (WSL)")]
-        assert local_ipv4_addresses("", adapters + [("192.168.0.14", "wi-fi")]) \
-            == ["192.168.0.14"]
-        # sin adaptador real: mejor algo que nada
-        assert local_ipv4_addresses("", adapters) == \
-            ["172.17.0.1", "192.168.56.1", "192.168.0.30"]
+    def test_addresses_come_from_real_adapters_only(self, monkeypatch):
+        """El anuncio usa netinfo: sin virtuales, la principal primero."""
+        from app.core.network import netinfo
+        from app.core.network.netinfo import RawIp
 
-    def test_disconnected_means_empty(self):
-        # adaptador desconectado: sin IP o con APIPA 169.254.x
-        assert local_ipv4_addresses("", [("169.254.0.21", "eth0"),
-                                         ("127.0.0.1", "lo")]) == []
+        monkeypatch.setattr(netinfo, "collect_raw", lambda: ([
+            RawIp("172.19.208.1", 20, "vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter",
+                  6, True, False, 5000),
+            RawIp("192.168.1.35", 24, "Wi-Fi", "Intel Wi-Fi 6 AX201", 71, True, True, 35),
+            RawIp("127.0.0.1", 8, "Loopback Pseudo-Interface 1", "", 24),
+        ], "prueba"))
+        monkeypatch.setattr(netinfo, "route_primary_ipv4", lambda: "192.168.1.35")
+        assert local_ipv4_addresses("") == ["192.168.1.35"]
+
+    def test_disconnected_means_empty(self, monkeypatch):
+        from app.core.network import netinfo
+        from app.core.network.netinfo import RawIp
+
+        monkeypatch.setattr(netinfo, "collect_raw", lambda: ([
+            RawIp("169.254.0.21", 16, "Ethernet", "Realtek PCIe GbE", 6, True, False, 25),
+            RawIp("127.0.0.1", 8, "lo", "")], "prueba"))
+        monkeypatch.setattr(netinfo, "route_primary_ipv4", lambda: "")
+        assert local_ipv4_addresses("") == []
 
 
 class TestNames:
     def test_instance_name(self):
         assert instance_name("Caja") == "Restaurant Pro - Caja"
-        assert instance_name("") == "Restaurant Pro - Caja"
+        # sin nombre configurado: el nombre de la PC (distinto en cada PC)
+        assert instance_name("", hostname="DESKTOP-ABC12") == "Restaurant Pro - DESKTOP-ABC12"
+        assert instance_name("", hostname="caja2.local") == "Restaurant Pro - caja2"
+        assert instance_name("", hostname="") == "Restaurant Pro - Caja"
         assert instance_name("  Barra   1 ") == "Restaurant Pro - Barra 1"
         # los puntos romperían el nombre DNS-SD
         assert "." not in instance_name("Caja.Principal")
@@ -679,7 +690,9 @@ class TestController:
         app_ctx, adv, _ = ctrl_ctx
         cfg = ComandaController(app_ctx).networkCfg
         assert cfg["discovery_enabled"] is True
-        assert cfg["discovery_name"] == "Caja"
+        # sin nombre configurado → el de la PC (se muestra como sugerencia)
+        assert cfg["discovery_name"] == ""
+        assert cfg["discovery_default_name"] == d.default_label()
         assert cfg["discovery"]["state"] == "published"
         assert cfg["discovery"]["port"] == app_ctx.comanda_server.port
         assert "token" not in cfg["discovery"]

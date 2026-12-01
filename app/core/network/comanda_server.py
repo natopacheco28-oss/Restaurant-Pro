@@ -75,6 +75,116 @@ def response_size(payload: dict) -> int:
     return len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) + 1
 
 
+# Puertos: el guardado (5510 por defecto) y, si otro programa lo ocupa,
+# estos en orden. NUNCA aleatorios ni < 1024: la APK busca 5510, el puerto
+# anunciado por mDNS y el «Puerto adicional» que escriba el usuario.
+DEFAULT_PORT = 5510
+FALLBACK_PORTS = (5510, 5511, 5512, 5513, 5514, 5515)
+OWN_INSTANCE_MESSAGE = "Restaurant Pro ya está abierto en esta PC"
+
+
+def candidate_ports(preferred: int) -> list[int]:
+    """Puerto preferido y luego 5510–5515 en orden (sin repetir)."""
+    out: list[int] = []
+    try:
+        preferred = int(preferred)
+    except (TypeError, ValueError):
+        preferred = DEFAULT_PORT
+    if 1024 <= preferred <= 65535:
+        out.append(preferred)
+    for port in FALLBACK_PORTS:
+        if port not in out:
+            out.append(port)
+    return out
+
+
+def port_notice(preferred: int, used: int) -> str:
+    """Aviso (texto fijo) cuando se usa un puerto alterno."""
+    return (f"El puerto {preferred} está ocupado por otro programa. Restaurant Pro "
+            f"usa el {used}. Los teléfonos lo encuentran solos; si no aparece, "
+            f"escribe {used} en 'Puerto adicional' del teléfono.")
+
+
+def describe_bind_error(exc: OSError) -> str:
+    code = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+    if code in (10048, 98, 48):
+        return f"ocupado por otro programa (error {code})"
+    if code in (10013, 13):
+        return f"acceso denegado/reservado por Windows (error {code})"
+    return f"{exc}"
+
+
+def probe_restaurant_pro(port: int, token: str = "", timeout: float = 0.8) -> bool:
+    """¿Quien ocupa 127.0.0.1:<port> es otra copia de Restaurant Pro?
+
+    Envía un «ping» del protocolo. Es Restaurant Pro si responde
+    app="Restaurante Pro", o «PIN incorrecto.» (otra copia con PIN de red).
+    """
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            request = {"action": "ping"}
+            if token:
+                request["token"] = token
+            sock.sendall((json.dumps(request) + "\n").encode("utf-8"))
+            data = b""
+            while b"\n" not in data and len(data) < 4096:
+                chunk = sock.recv(1024)
+                if not chunk:
+                    break
+                data += chunk
+    except OSError:
+        return False
+    try:
+        reply = json.loads(data.split(b"\n")[0].decode("utf-8", errors="replace"))
+    except (ValueError, json.JSONDecodeError):
+        return False
+    if not isinstance(reply, dict):
+        return False
+    return reply.get("app") == "Restaurante Pro" or (
+        reply.get("ok") is False and reply.get("message") == "PIN incorrecto.")
+
+
+def bring_other_window_to_front() -> bool:  # pragma: no cover - solo Windows
+    """Trae al frente la ventana de la otra copia (si Windows lo permite)."""
+    import os
+    import sys
+
+    if not sys.platform.startswith("win"):
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        me = os.getpid()
+        found: list[int] = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def _enum(hwnd, _lparam):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == me:
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            if buf.value.startswith(("Restaurant Pro —", "Restaurante Pro —")):
+                found.append(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(_enum, 0)
+        if not found:
+            return False
+        user32.ShowWindow(found[0], 9)          # SW_RESTORE
+        return bool(user32.SetForegroundWindow(found[0]))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class ComandaServer:
     """Servidor TCP en hilo propio; emite `bus.comandasChanged` al recibir."""
 
@@ -97,9 +207,21 @@ class ComandaServer:
         self._running = threading.Event()
         self._lock = threading.Lock()
         self.received_count = 0
-        # IP de ESTA PC a la que realmente se conectó una APK (la única
-        # que se sabe con certeza que funciona desde los teléfonos).
-        self.confirmed_ip = ""
+        # Puerto realmente abierto (0 = detenido); puede ser un alterno
+        # 5511–5515 si otro programa ocupa el guardado (no se guarda).
+        self._active_port = 0
+        self.port_notice = ""          # aviso de puerto alterno
+        self.start_error = ""          # por qué no arrancó (texto para la UI)
+        self.other_instance = False    # otra copia ya atiende en esta PC
+        # IP REAL de ESTA PC a la que ya se conectó una APK (prioridad 1).
+        # Se guarda en comandas.verified_ip; al iniciar se borra si es de un
+        # adaptador virtual (ver netinfo.clean_saved_verified).
+        try:
+            from app.core.network import netinfo  # noqa: PLC0415
+
+            netinfo.clean_saved_verified(settings)
+        except Exception:  # noqa: BLE001
+            pass
         # Dispositivos APK conectados: ip → {role, name, last_seen}
         self._devices: dict[str, dict] = {}
         # Hook opcional: la PC notifica en vivo cada comanda nueva
@@ -139,11 +261,44 @@ class ComandaServer:
             return True
 
     @property
-    def port(self) -> int:
+    def preferred_port(self) -> int:
+        """Puerto guardado en Configuración (5510 por defecto)."""
         try:
-            return int(self._settings.get("comandas.port", 5510) or 5510)
+            port = int(self._settings.get("comandas.port", DEFAULT_PORT) or DEFAULT_PORT)
         except (TypeError, ValueError):
-            return 5510
+            return DEFAULT_PORT
+        return port if 1024 <= port <= 65535 else DEFAULT_PORT
+
+    @property
+    def port(self) -> int:
+        """Puerto en uso (el alterno si hubo que usarlo) o el guardado."""
+        return self._active_port or self.preferred_port
+
+    @property
+    def confirmed_ip(self) -> str:
+        try:
+            from app.core.network import netinfo  # noqa: PLC0415
+
+            return netinfo.verified_ip()
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def _remember_verified_ip(self, local_ip: str) -> None:
+        """Una APK se conectó a esta IP: si es REAL, pasa a ser la principal."""
+        try:
+            from app.core.network import netinfo  # noqa: PLC0415
+
+            if local_ip == netinfo.verified_ip() or not netinfo.is_real_ip(local_ip):
+                return
+            netinfo.set_verified_ip(local_ip)
+            self._settings.set("comandas.verified_ip", local_ip)
+            from app.application import log  # noqa: PLC0415
+
+            log.info("Red: una APK se conectó a %s; queda como IP principal.", local_ip)
+            if self.advertiser is not None:
+                self.advertiser.refresh()       # mDNS: esta IP primero
+        except Exception:  # noqa: BLE001
+            pass
 
     def _token(self) -> str:
         try:
@@ -158,44 +313,78 @@ class ComandaServer:
         """Abre el puerto y atiende conexiones en un hilo demonio."""
         if not self.enabled:
             return False
+        from app.application import log  # noqa: PLC0415
+
         with self._lock:
             if self._running.is_set():
                 return True
-            try:
-                server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-                    # Windows: con SO_REUSEADDR una SEGUNDA copia del programa
-                    # podía abrir el mismo puerto y quedarse con las
-                    # conexiones de la APK. Exclusivo = la segunda falla.
-                    server.setsockopt(socket.SOL_SOCKET,
-                                      socket.SO_EXCLUSIVEADDRUSE, 1)
-                else:
-                    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                server.bind(("0.0.0.0", self.port))
-                server.listen(8)
-                server.settimeout(1.0)
-            except OSError as exc:
-                from app.application import log  # noqa: PLC0415
-
-                log.error("No se pudo abrir el puerto %s para comandas: %s",
-                          self.port, exc)
+            preferred = self.preferred_port
+            self.port_notice = self.start_error = ""
+            self.other_instance = False
+            server = None
+            tried: list[str] = []
+            for port in candidate_ports(preferred):
                 try:
-                    server.close()
-                except Exception:
-                    pass
+                    server = self._bind(port)
+                    break
+                except OSError as exc:
+                    tried.append(f"{port}: {describe_bind_error(exc)}")
+                    log.warning("Comandas: puerto %s no disponible — %s", port,
+                                describe_bind_error(exc))
+                    if probe_restaurant_pro(port, self._token()):
+                        # La otra copia ya atiende a los teléfonos: no se abre
+                        # un segundo servidor (se pelearían las comandas).
+                        self.other_instance = True
+                        self.start_error = OWN_INSTANCE_MESSAGE
+                        log.warning("Comandas: %s (puerto %s); no se abre un segundo "
+                                    "servidor.", OWN_INSTANCE_MESSAGE, port)
+                        bring_other_window_to_front()
+                        return False
+            if server is None:
+                ports = ", ".join(str(p) for p in candidate_ports(preferred))
+                self.start_error = (f"No se pudo abrir ningún puerto para los teléfonos "
+                                    f"({ports}): todos están ocupados o bloqueados. "
+                                    "Cierra el otro programa o elige otro puerto en "
+                                    "Configuración.")
+                log.error("Comandas: %s Detalle: %s", self.start_error, "; ".join(tried))
                 return False
+            self._active_port = port
+            if port != preferred:
+                self.port_notice = port_notice(preferred, port)
+                log.warning("Comandas: %s", self.port_notice)
             self._server = server
             self._running.set()
             self._thread = threading.Thread(
                 target=self._accept_loop, name="ComandaServer", daemon=True)
             self._thread.start()
-            from app.application import log  # noqa: PLC0415
 
-            log.info("Servidor de comandas escuchando en el puerto %s", self.port)
+            log.info("Servidor de comandas escuchando en 0.0.0.0:%s", self.port)
             # Anunciar SOLO cuando ya escucha (el anuncio corre en su propio
             # hilo y nunca impide que el servidor funcione).
             self._advertise()
             return True
+
+    @staticmethod
+    def _bind(port: int) -> socket.socket:
+        """Abre 0.0.0.0:<port> en exclusiva (nunca bind(0))."""
+        if not 1024 <= int(port) <= 65535:
+            raise OSError(f"puerto {port} fuera de rango")
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                # Windows: con SO_REUSEADDR una SEGUNDA copia del programa
+                # podía abrir el mismo puerto y quedarse con las conexiones
+                # de la APK. Exclusivo = la segunda falla.
+                server.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(("0.0.0.0", int(port)))
+            server.listen(8)
+            server.settimeout(1.0)
+        except OSError:
+            server.close()
+            raise
+        return server
 
     def _advertise(self) -> None:
         try:
@@ -256,6 +445,7 @@ class ComandaServer:
         with self._lock:
             self._running.clear()
             server, self._server = self._server, None
+            self._active_port = 0
         if server is not None:
             try:
                 server.close()
@@ -288,7 +478,7 @@ class ComandaServer:
             try:
                 local_ip = str(client.getsockname()[0])
                 if is_lan_candidate(local_ip) and local_ip != str(addr[0]):
-                    self.confirmed_ip = local_ip
+                    self._remember_verified_ip(local_ip)
             except OSError:
                 pass
             client.settimeout(10)
@@ -322,6 +512,28 @@ class ComandaServer:
             pass
         except Exception as exc:  # noqa: BLE001 — nunca tumbamos el servidor
             self._safe_send(client, {"ok": False, "message": f"Error interno: {exc}"})
+        finally:
+            self._close_gracefully(client)
+
+    @staticmethod
+    def _close_gracefully(client: socket.socket, wait: float = 1.5) -> None:
+        """Cierra dejando que el TELÉFONO cierre primero.
+
+        Quien cierra primero queda en TIME_WAIT (~2 min). Si lo hacía la PC,
+        con SO_EXCLUSIVEADDRUSE Windows no dejaba volver a abrir el 5510 al
+        reiniciar el servidor (y se usaba un puerto alterno sin necesidad).
+        La respuesta ya se envió completa; el protocolo no cambia.
+        """
+        import time as _time  # noqa: PLC0415
+
+        try:
+            client.shutdown(socket.SHUT_WR)
+            client.settimeout(wait)
+            deadline = _time.monotonic() + wait
+            while _time.monotonic() < deadline and client.recv(1024):
+                pass
+        except OSError:
+            pass
         finally:
             try:
                 client.close()
@@ -925,81 +1137,32 @@ class ComandaServer:
 
 
 def is_lan_candidate(ip: str) -> bool:
-    """IPv4 privada utilizable por los teléfonos de la red local.
+    """IPv4 privada RFC 1918 utilizable por los teléfonos (sin 127.x,
+    169.254.x, 0.0.0.0, 100.64.x ni públicas)."""
+    from app.core.network.netinfo import ip_discard_reason  # noqa: PLC0415
 
-    Descarta loopback (127.x), APIPA (169.254.x: adaptador sin red, nunca
-    conecta), 0.0.0.0 y direcciones públicas.
-    """
-    import ipaddress
-
-    try:
-        addr = ipaddress.IPv4Address(str(ip))
-    except ValueError:
-        return False
-    return (addr.is_private and not addr.is_loopback
-            and not addr.is_link_local and not addr.is_unspecified)
-
-
-# Rangos que casi siempre son adaptadores VIRTUALES (no los ven los
-# teléfonos): VirtualBox host-only, Docker/WSL/Hyper-V por defecto.
-_VIRTUAL_PREFIXES = ("192.168.56.", "192.168.99.", "172.17.", "172.18.",
-                     "172.19.", "172.20.", "172.21.", "172.22.", "172.23.",
-                     "172.24.", "172.25.", "172.26.", "172.27.", "172.28.",
-                     "172.29.", "172.30.", "172.31.")
+    return not ip_discard_reason(ip)
 
 
 def best_lan_ip(confirmed: str = "") -> str:
-    """LA IP que debe usar la APK (una sola).
+    """LA IP que debe usar la APK: la principal de real_ipv4_addresses().
 
-    1. La IP a la que ya se conectó una APK (comprobada).
-    2. La del adaptador con la ruta principal (WiFi/Ethernet en uso).
-    3. La primera IP privada que no parezca de un adaptador virtual.
+    «» si la PC no está en ninguna red local real (nunca 127.0.0.1 ni una
+    IP de un adaptador virtual).
     """
-    if confirmed and is_lan_candidate(confirmed):
-        return confirmed
-    try:
-        primary = lan_ip()
-    except Exception:
-        primary = ""
-    if is_lan_candidate(primary):
-        return primary
-    candidates = [ip for ip in lan_ips() if is_lan_candidate(ip)]
-    real = [ip for ip in candidates if not ip.startswith(_VIRTUAL_PREFIXES)]
-    return (real or candidates or ["127.0.0.1"])[0]
+    from app.core.network import netinfo  # noqa: PLC0415
+
+    real = netinfo.real_ipv4_addresses(confirmed or None)
+    return real[0].ip if real else ""
 
 
 def lan_ips() -> list[str]:
-    """IPv4 locales (Ethernet, WiFi, …) para mostrar en Ajustes.
+    """IPv4 REALES de esta PC (Ethernet, WiFi…), la principal primero."""
+    from app.core.network import netinfo  # noqa: PLC0415
 
-    El servidor escucha en 0.0.0.0, así que la APK puede conectarse por
-    CUALQUIER red disponible; aquí listamos todas las direcciones.
-    """
-    ips: list[str] = []
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None,
-                                       socket.AF_INET):
-            ip = str(info[4][0])
-            if ip and not ip.startswith("127.") and ip not in ips:
-                ips.append(ip)
-    except Exception:
-        pass
-    try:
-        primary = lan_ip()
-    except Exception:
-        primary = ""
-    if primary and not primary.startswith("127.") and primary not in ips:
-        ips.insert(0, primary)
-    return ips or ["127.0.0.1"]
+    return [a.ip for a in netinfo.real_ipv4_addresses()]
 
 
 def lan_ip() -> str:
-    """IP local (LAN) para mostrar en Ajustes; no abre conexiones."""
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        sock.connect(("8.8.8.8", 80))          # no envía paquetes (UDP)
-        ip = sock.getsockname()[0]
-    except Exception:
-        ip = "127.0.0.1"
-    finally:
-        sock.close()
-    return ip
+    """Compatibilidad: igual que best_lan_ip()."""
+    return best_lan_ip()
