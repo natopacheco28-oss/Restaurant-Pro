@@ -121,7 +121,7 @@ class TestSelection:
         groups = modifiers.groups_for_product(pid)
         snap = modifiers.validate_selection(groups, ids)
         assert snap == [{"group_id": gid, "section_id": 0, "group": "Salsa",
-                         "modifier_id": ids[0], "option": "Pesto",
+                         "modifier_id": ids[0], "option": "Pesto", "qty": 1,
                          "price_delta": 10.0}]
         assert modifiers.selection_text(snap) == "Salsa: Pesto"
 
@@ -205,6 +205,23 @@ class TestKitchenAndTicket:
         assert "+110" in text or "+$110" in text
         assert "sin picante" in text
 
+    def test_ticket_prints_units(self, settings):
+        sale = {"folio": 8, "datetime": "2026-12-07 12:00:00",
+                "order_type": "mesa", "payment_method": "efectivo",
+                "subtotal": 95.0, "discount": 0, "tax": 0, "tip": 0,
+                "total": 95.0, "paid": 95.0, "change": 0.0,
+                "waiter": "", "customer": ""}
+        items = [{
+            "product_name": "Arma tu pasta", "unit_price": 95.0,
+            "quantity": 1, "note": "",
+            "modifiers_json": json.dumps([
+                {"group": "Pasta", "option": "Fettuccine", "qty": 2,
+                 "price_delta": 0.0},
+            ], ensure_ascii=False),
+        }]
+        text = build_ticket_text(sale, items, settings, width=48)
+        assert "Pasta: Fettuccine ×2" in text
+
 
 class TestSections:
     def test_required_section_missing_rejected(self, modifiers, catalog):
@@ -218,7 +235,7 @@ class TestSections:
             modifiers.validate_selection(groups, [])
         snap = modifiers.validate_selection(groups, [pesto])
         assert snap == [{"group_id": gid, "section_id": sec, "group": "Salsa",
-                         "modifier_id": pesto, "option": "Pesto",
+                         "modifier_id": pesto, "option": "Pesto", "qty": 1,
                          "price_delta": 0.0}]
 
     def test_section_max_enforced(self, modifiers, catalog):
@@ -258,6 +275,72 @@ class TestSections:
         assert modifiers.get_group(g_old) is None
         names = [g["name"] for g in modifiers.list_groups()]
         assert names == ["Arma tu pasta"]
+
+
+class TestUnits:
+    """Los insumos se eligen por UNIDADES (1 fettuccine, 2 fettuccine…)."""
+
+    def test_quantity_is_kept_and_priced(self, modifiers, catalog):
+        pid = catalog.add_product("Arma tu pasta", 95)
+        gid, [fettuccine, penne] = _group(
+            modifiers, "Pasta", [("Fettuccine", 10), ("Penne", 0)], 0, 0, False)
+        modifiers.set_product_groups(pid, [gid])
+        groups = modifiers.groups_for_product(pid)
+        snap = modifiers.validate_selection(groups, {fettuccine: 2})
+        assert len(snap) == 1
+        assert snap[0]["qty"] == 2
+        assert modifiers.selection_total(snap) == 20.0
+        assert modifiers.selection_text(snap) == "Pasta: Fettuccine ×2"
+
+    def test_list_counts_as_one_unit_each(self, modifiers, catalog):
+        pid = catalog.add_product("Arma tu pasta", 95)
+        gid, [fettuccine, penne] = _group(
+            modifiers, "Pasta", [("Fettuccine", 0), ("Penne", 0)], 0, 3, False)
+        modifiers.set_product_groups(pid, [gid])
+        groups = modifiers.groups_for_product(pid)
+        assert [s["qty"] for s in modifiers.validate_selection(
+            groups, [fettuccine, fettuccine, penne])] == [2, 1]
+
+    def test_max_counts_units(self, modifiers, catalog):
+        pid = catalog.add_product("Arma tu pasta", 95)
+        gid, [fettuccine] = _group(modifiers, "Pasta", [("Fettuccine", 0)], 0, 2, False)
+        modifiers.set_product_groups(pid, [gid])
+        groups = modifiers.groups_for_product(pid)
+        assert modifiers.validate_selection(groups, {fettuccine: 2})[0]["qty"] == 2
+        with pytest.raises(ValidationError):
+            modifiers.validate_selection(groups, {fettuccine: 3})
+
+    def test_zero_units_does_not_count(self, modifiers, catalog):
+        pid = catalog.add_product("Arma tu pasta", 95)
+        gid, [pesto] = _group(modifiers, "Salsa", [("Pesto", 0)], 1, 1, True)
+        modifiers.set_product_groups(pid, [gid])
+        groups = modifiers.groups_for_product(pid)
+        with pytest.raises(ValidationError):
+            modifiers.validate_selection(groups, {pesto: 0})
+
+    def test_seed_ingredients_have_no_price(self, modifiers):
+        modifiers.seed_example()
+        group = [g for g in modifiers.list_groups()
+                 if g["name"] == "Arma tu pasta"][0]
+        for section in group["sections"]:
+            if section["name"] == "Tamaño":
+                continue
+            assert all(o["price_delta"] == 0 for o in section["options"])
+
+    def test_seed_resets_old_demo_prices(self, modifiers):
+        modifiers.seed_example()
+        group = [g for g in modifiers.list_groups()
+                 if g["name"] == "Arma tu pasta"][0]
+        camaron = [o for s in group["sections"] for o in s["options"]
+                   if o["name"] == "Camarón"][0]
+        modifiers.save_option(group["id"], "Camarón", 25.0,
+                              option_id=camaron["id"])
+        modifiers.seed_example()
+        group = [g for g in modifiers.list_groups()
+                 if g["name"] == "Arma tu pasta"][0]
+        camaron = [o for s in group["sections"] for o in s["options"]
+                   if o["name"] == "Camarón"][0]
+        assert camaron["price_delta"] == 0.0
 
 
 class TestSeedExample:

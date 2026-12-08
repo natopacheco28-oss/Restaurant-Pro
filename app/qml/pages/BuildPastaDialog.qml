@@ -11,6 +11,11 @@ import "../components"
  * pinta una sección por cada sección de cada grupo y calcula el total en vivo.
  * Al confirmar, Pos.add_to_cart_with_options valida y agrega la partida.
  *
+ * Cada insumo se elige por UNIDADES («− 1 +»): 1 fettuccine, 2 fettuccine…
+ * Al abrir, cada sección limitada trae 1 unidad del primer insumo (lo normal
+ * es armar la pasta con 1 de cada uno). El precio por unidad solo se muestra
+ * si el insumo tiene un costo extra configurado.
+ *
  * Cada grupo puede tener secciones con sus propias reglas (mínimo/máximo/
  * obligatorio). Los grupos sin secciones se muestran con las reglas del
  * propio grupo.
@@ -23,18 +28,23 @@ DialogWindow {
     property int productId: 0
     property var productData: ({})
     property var groupsModel: []
-    property var selected: ({})          // modifier_id -> true
+    property var selected: ({})          // modifier_id -> unidades
     property int selVersion: 0           // fuerza recálculo de bindings
 
-    function eachOption(callback) {
-        for (var gi = 0; gi < groupsModel.length; gi++) {
-            var sections = groupsModel[gi].sections || []
-            for (var si = 0; si < sections.length; si++) {
-                var opts = sections[si].options || []
-                for (var i = 0; i < opts.length; i++)
-                    callback(sections[si], opts[i])
-            }
-        }
+    // Unidades elegidas de una opción (0 = no elegida).
+    function qtyOf(optId) {
+        void selVersion
+        return Number(selected[optId] || 0)
+    }
+
+    // Total de unidades elegidas en una sección.
+    function sectionUnits(section) {
+        void selVersion
+        var total = 0
+        var opts = section.options || []
+        for (var i = 0; i < opts.length; i++)
+            total += Number(selected[opts[i].id] || 0)
+        return total
     }
 
     readonly property real extras: {
@@ -44,8 +54,11 @@ DialogWindow {
             var sections = groupsModel[gi].sections || []
             for (var si = 0; si < sections.length; si++) {
                 var opts = sections[si].options || []
-                for (var i = 0; i < opts.length; i++)
-                    if (selected[opts[i].id]) total += Number(opts[i].price_delta || 0)
+                for (var i = 0; i < opts.length; i++) {
+                    var qty = Number(selected[opts[i].id] || 0)
+                    if (qty > 0)
+                        total += qty * Number(opts[i].price_delta || 0)
+                }
             }
         }
         return Math.round(total * 100) / 100
@@ -61,11 +74,7 @@ DialogWindow {
                 var sec = sections[si]
                 var need = Math.max(sec.required ? 1 : 0, Number(sec.min_select || 0))
                 if (need <= 0) continue
-                var count = 0
-                var opts = sec.options || []
-                for (var i = 0; i < opts.length; i++)
-                    if (selected[opts[i].id]) count++
-                if (count < need) return false
+                if (sectionUnits(sec) < need) return false
             }
         }
         return true
@@ -73,6 +82,22 @@ DialogWindow {
 
     readonly property var quickComments: ["Sin picante", "Extra queso", "Salsa aparte",
                                           "Sin cebolla", "Bien cocido", "Para llevar"]
+
+    // 1 unidad del primer insumo de cada sección con límite (lo normal).
+    function preselectDefaults() {
+        var sel = {}
+        for (var gi = 0; gi < groupsModel.length; gi++) {
+            var sections = groupsModel[gi].sections || []
+            for (var si = 0; si < sections.length; si++) {
+                var sec = sections[si]
+                var opts = sec.options || []
+                if (Number(sec.max_select) > 0 && opts.length > 0)
+                    sel[opts[0].id] = 1
+            }
+        }
+        selected = sel
+        selVersion++
+    }
 
     function openFor(pid) {
         var r = Pos.product_modifier_options(pid)
@@ -84,46 +109,55 @@ DialogWindow {
         productData = r.product || {}
         groupsModel = r.groups || []
         selected = ({})
-        selVersion++
+        preselectDefaults()
         noteField.text = ""
         errorLabel.text = ""
         open()
     }
 
-    function toggleOption(section, optId) {
+    // Cambia las unidades de una opción (delta = +1 / −1).
+    function changeQty(section, optId, delta) {
         var sel = {}
-        for (var k in selected) sel[k] = true
-        var options = section.options || []
-        var single = Number(section.max_select) === 1
-        if (single) {
-            var wasSelected = !!sel[optId]
-            for (var i = 0; i < options.length; i++)
-                delete sel[options[i].id]
-            if (!wasSelected)
-                sel[optId] = true
-            else if (section.required || Number(section.min_select) > 0)
-                sel[optId] = true           // obligatoria: no se deselecciona
-        } else {
-            if (sel[optId]) {
-                delete sel[optId]
-            } else {
-                var limit = Number(section.max_select) || 0
-                if (limit > 0) {
-                    var count = 0
-                    for (var j = 0; j < options.length; j++)
-                        if (sel[options[j].id]) count++
-                    var label = section.name || "esta sección"
-                    if (count >= limit) {
-                        errorLabel.text = "Máximo " + limit + " opción(es) en «" + label + "»."
-                        return
-                    }
-                }
-                sel[optId] = true
+        for (var k in selected) sel[k] = Number(selected[k])
+        var next = Number(sel[optId] || 0) + delta
+        if (next < 0) return
+        if (next > 99) next = 99
+        var limit = Number(section.max_select) || 0
+        if (next > 0 && limit > 0) {
+            var others = 0
+            var opts = section.options || []
+            for (var i = 0; i < opts.length; i++) {
+                if (Number(opts[i].id) === Number(optId)) continue
+                others += Number(sel[opts[i].id] || 0)
+            }
+            if (others + next > limit) {
+                var label = section.name || "esta sección"
+                errorLabel.text = "Máximo " + limit + " unidad(es) en «" + label + "»."
+                return
             }
         }
+        if (next === 0) delete sel[optId]
+        else sel[optId] = next
         selected = sel
         selVersion++
         errorLabel.text = ""
+    }
+
+    // Tocar el nombre elige la opción con 1 unidad. En secciones de una sola
+    // elección (máximo 1) reemplaza la que estaba.
+    function chooseOption(section, optId) {
+        if (Number(section.max_select) === 1) {
+            var sel = {}
+            for (var k in selected) sel[k] = Number(selected[k])
+            var opts = section.options || []
+            for (var i = 0; i < opts.length; i++) delete sel[opts[i].id]
+            sel[optId] = 1
+            selected = sel
+            selVersion++
+            errorLabel.text = ""
+        } else if (Number(selected[optId] || 0) === 0) {
+            changeQty(section, optId, 1)
+        }
     }
 
     function addComment(text) {
@@ -136,9 +170,12 @@ DialogWindow {
     }
 
     function confirmAdd() {
-        var ids = []
-        for (var k in selected) ids.push(Number(k))
-        var r = Pos.add_to_cart_with_options(productId, ids, noteField.text.trim())
+        var chosen = {}
+        for (var k in selected) {
+            var qty = Number(selected[k])
+            if (qty > 0) chosen[k] = qty
+        }
+        var r = Pos.add_to_cart_with_options(productId, chosen, noteField.text.trim())
         if (r.ok) {
             dialog.close()
         } else {
@@ -180,6 +217,14 @@ DialogWindow {
 
         Rectangle { Layout.fillWidth: true; height: 1; color: T.border }
 
+        Text {
+            Layout.fillWidth: true
+            text: "Elige las unidades de cada insumo. Al abrir viene 1 de cada uno."
+            font.pixelSize: Theme.fontSmall
+            color: T.textSec
+            wrapMode: Text.WordWrap
+        }
+
         // ── secciones de opciones ──
         C.ScrollView {
             Layout.fillWidth: true
@@ -209,7 +254,6 @@ DialogWindow {
                             spacing: 6
 
                             readonly property var section: modelData
-                            readonly property bool multi: Number(section.max_select) !== 1
                             readonly property int maxSel: Number(section.max_select) || 0
                             readonly property bool requiredSection:
                                 section.required || Number(section.min_select) > 0
@@ -235,7 +279,7 @@ DialogWindow {
                                     text: sectionBlock.requiredSection
                                           ? "Obligatorio"
                                           : (sectionBlock.maxSel > 0
-                                             ? "Elige hasta " + sectionBlock.maxSel
+                                             ? "Hasta " + sectionBlock.maxSel + " unidad(es)"
                                              : "Opcional")
                                 }
                                 Item { Layout.fillWidth: true }
@@ -249,10 +293,9 @@ DialogWindow {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 44
                                     radius: 8
-                                    readonly property bool isSelected: {
-                                        void dialog.selVersion
-                                        return !!dialog.selected[modelData.id]
-                                    }
+                                    readonly property int qty: dialog.qtyOf(modelData.id)
+                                    readonly property bool isSelected: qty > 0
+                                    readonly property real extra: Number(modelData.price_delta || 0)
                                     color: isSelected ? T.selected
                                            : optionMouse.containsMouse ? T.hover : T.surface
                                     border.width: isSelected ? 2 : 1
@@ -260,49 +303,100 @@ DialogWindow {
 
                                     RowLayout {
                                         anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        spacing: 10
+                                        anchors.leftMargin: 4
+                                        anchors.rightMargin: 8
+                                        spacing: 8
 
-                                        // indicador (radio / casilla según la sección)
-                                        Rectangle {
-                                            width: 20; height: 20
-                                            radius: sectionBlock.multi ? 5 : 10
-                                            color: optionRow.isSelected ? T.accent : "transparent"
-                                            border.width: 2
-                                            border.color: optionRow.isSelected ? T.accent : T.borderStrong
-                                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
-                                            Icon {
-                                                anchors.centerIn: parent
-                                                visible: optionRow.isSelected
-                                                name: "check"
-                                                size: 12
-                                                color: T.white
+                                        // nombre + costo extra (toca para elegir 1)
+                                        Item {
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+
+                                            RowLayout {
+                                                anchors.fill: parent
+                                                anchors.leftMargin: 8
+                                                spacing: 8
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: modelData.name
+                                                    font.pixelSize: Theme.fontBody
+                                                    color: T.text
+                                                    elide: Text.ElideRight
+                                                }
+                                                Text {
+                                                    visible: optionRow.extra !== 0
+                                                    text: (optionRow.extra > 0 ? "+" : "−")
+                                                          + Bridge.money(Math.abs(optionRow.extra))
+                                                    font.pixelSize: Theme.fontSmall
+                                                    font.weight: Font.DemiBold
+                                                    color: T.textSec
+                                                }
+                                            }
+
+                                            MouseArea {
+                                                id: optionMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: dialog.chooseOption(sectionBlock.section,
+                                                                               modelData.id)
                                             }
                                         }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: modelData.name
-                                            font.pixelSize: Theme.fontBody
-                                            color: T.text
-                                            elide: Text.ElideRight
+
+                                        // selector de unidades: − 1 +
+                                        RowLayout {
+                                            spacing: 0
+
+                                            Rectangle {
+                                                width: 26; height: 26; radius: 6
+                                                color: minusMouse.containsMouse && optionRow.qty > 0
+                                                       ? T.hover : T.subtle
+                                                border.width: 1
+                                                border.color: T.border
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "−"
+                                                    font.pixelSize: Theme.fontBody
+                                                    color: optionRow.qty > 0 ? T.text : T.textSec
+                                                }
+                                                MouseArea {
+                                                    id: minusMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: dialog.changeQty(sectionBlock.section,
+                                                                                modelData.id, -1)
+                                                }
+                                            }
+                                            Text {
+                                                width: 30
+                                                text: optionRow.qty
+                                                horizontalAlignment: Text.AlignHCenter
+                                                font.pixelSize: Theme.fontBody
+                                                font.weight: optionRow.qty > 0 ? Font.DemiBold : Font.Normal
+                                                color: optionRow.qty > 0 ? T.text : T.textSec
+                                            }
+                                            Rectangle {
+                                                width: 26; height: 26; radius: 6
+                                                color: plusMouse.containsMouse ? T.hover : T.subtle
+                                                border.width: 1
+                                                border.color: T.border
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: "+"
+                                                    font.pixelSize: Theme.fontBody
+                                                    color: T.text
+                                                }
+                                                MouseArea {
+                                                    id: plusMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: dialog.changeQty(sectionBlock.section,
+                                                                                modelData.id, 1)
+                                                }
+                                            }
                                         }
-                                        Text {
-                                            text: Number(modelData.price_delta) !== 0
-                                                  ? ((Number(modelData.price_delta) > 0 ? "+" : "−")
-                                                     + Bridge.money(Math.abs(Number(modelData.price_delta))))
-                                                  : "Incluida"
-                                            font.pixelSize: Theme.fontBody
-                                            font.weight: Font.DemiBold
-                                            color: Number(modelData.price_delta) !== 0 ? T.text : T.textSec
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: optionMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: dialog.toggleOption(sectionBlock.section, modelData.id)
                                     }
                                 }
                             }

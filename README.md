@@ -35,7 +35,10 @@ solo para la lógica de negocio, sobre **SQLite**.
   configuración «Arma tu pasta» con **secciones** (Tamaño: Individual /
   Para compartir / Familiar, Pasta, Salsa, Proteína, Vegetales, Aderezo /
   extra). Cada sección tiene sus propias reglas (mínimo, máximo y si es
-  obligatoria) y cada opción puede sumar un precio extra. Las reglas del
+  obligatoria). Los insumos se eligen por **UNIDADES** con un selector
+  «− 1 +» (1 fettuccine, 2 fettuccine…): al abrir el armador viene 1 de
+  cada uno. Una opción puede sumar un precio extra por unidad si lo
+  configuras, pero los insumos de ejemplo no tienen precio. Las reglas del
   grupo aplican solo a las opciones sin sección. Se vincula a cualquier
   producto; al tocarlo en la caja se abre el armador por secciones con el
   total en vivo, comentario para cocina y chips de notas rápidas («Sin

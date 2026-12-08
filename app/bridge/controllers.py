@@ -67,10 +67,15 @@ def modifiers_text(modifiers_json) -> str:
             continue
         group = str(mod.get("group") or "").strip()
         option = str(mod.get("option") or "").strip()
+        try:
+            qty = int(mod.get("qty") or 1)
+        except (TypeError, ValueError):
+            qty = 1
+        suffix = f" ×{qty}" if qty > 1 else ""
         if group and option:
-            parts.append(f"{group}: {option}")
+            parts.append(f"{group}: {option}{suffix}")
         elif option:
-            parts.append(option)
+            parts.append(f"{option}{suffix}")
     return " · ".join(parts)
 
 
@@ -408,7 +413,9 @@ class PosController(_Base):
         except (KeyError, IndexError, TypeError):
             pass
         note = (note or "").strip()
-        modifier_ids = tuple(m["modifier_id"] for m in modifiers)
+        # La clave incluye las UNIDADES: 1 fettuccine no se fusiona con 2.
+        modifier_ids = tuple((m["modifier_id"], int(m.get("qty") or 1))
+                             for m in modifiers)
         merge_key = (int(product["id"]), modifier_ids, note)
         for item in self._cart_data:
             if item.get("_merge_key") == merge_key:
@@ -471,9 +478,10 @@ class PosController(_Base):
                             for o in g["options"]],
             } for g in groups])
 
-    @Slot(int, "QVariantList", str, result="QVariantMap")
+    @Slot(int, "QVariant", str, result="QVariantMap")
     def add_to_cart_with_options(self, product_id: int, modifier_ids,
                                  note: str) -> dict:
+        """Agrega la pasta elegida: {modifier_id: unidades} o lista de ids."""
         product = self.ctx.catalog.get_product(int(product_id))
         if product is None:
             return _fail("Producto no encontrado.")

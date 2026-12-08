@@ -161,7 +161,13 @@ def build_ticket_text(
                 continue
             label = f"{group}: {option}" if group else option
             try:
-                delta = float(mod.get("price_delta") or 0)
+                qty = int(mod.get("qty") or 1)
+            except (TypeError, ValueError):
+                qty = 1
+            if qty > 1:
+                label += f" ×{qty}"
+            try:
+                delta = float(mod.get("price_delta") or 0) * qty
             except (TypeError, ValueError):
                 delta = 0.0
             if delta:

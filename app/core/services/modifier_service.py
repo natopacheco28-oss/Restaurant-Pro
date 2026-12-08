@@ -405,20 +405,43 @@ class ModifierService:
     # ==================================================================
     # Validación y cálculo de una selección
     # ==================================================================
+    @staticmethod
+    def _normalize_quantities(selected_ids) -> dict[int, int]:
+        """Normaliza la elección a {modifier_id: unidades}.
+
+        Acepta un diccionario {id: unidades} (lo que manda la pantalla) o
+        una lista de ids (cada id vale 1 unidad). Cada opción se elige por
+        UNIDADES: 1 fettuccine, 2 fettuccine, etc.
+        """
+        if isinstance(selected_ids, dict):
+            raw_items = list(selected_ids.items())
+        else:
+            raw_items = [(raw, 1) for raw in (selected_ids or [])]
+        quantities: dict[int, int] = {}
+        for raw_id, raw_qty in raw_items:
+            try:
+                option_id = int(raw_id)
+                qty = int(raw_qty)
+            except (TypeError, ValueError) as exc:
+                raise ValidationError("Selección inválida.") from exc
+            if qty <= 0:
+                continue                      # 0 unidades = no elegida
+            if qty > 99:
+                raise ValidationError("Máximo 99 unidades por opción.")
+            quantities[option_id] = quantities.get(option_id, 0) + qty
+        return quantities
+
     def validate_selection(self, groups: list[dict],
                            selected_ids) -> list[dict]:
-        """Valida los ids elegidos contra los grupos y devuelve la instantánea.
+        """Valida la elección contra los grupos y devuelve la instantánea.
 
         `groups`: salida de :meth:`groups_for_product`.
-        `selected_ids`: ids de `modifiers` elegidos.
+        `selected_ids`: {modifier_id: unidades} o lista de ids (1 unidad).
         """
-        try:
-            ids = [int(x) for x in (selected_ids or [])]
-        except (TypeError, ValueError) as exc:
-            raise ValidationError("Selección inválida.") from exc
+        quantities = self._normalize_quantities(selected_ids)
 
         known = {o["id"] for g in groups for o in g["options"]}
-        unknown = [i for i in ids if i not in known]
+        unknown = [i for i in quantities if i not in known]
         if unknown:
             raise ValidationError("Hay opciones que no pertenecen a este producto.")
 
@@ -437,8 +460,9 @@ class ModifierService:
                 }]
             for section in sections:
                 options = {o["id"]: o for o in section["options"]}
-                chosen = [options[i] for i in ids if i in options]
-                count = len(chosen)
+                chosen = [(options[i], q) for i, q in quantities.items()
+                          if i in options]
+                count = sum(q for _opt, q in chosen)   # se cuentan UNIDADES
                 min_sel = int(section.get("min_select") or 0)
                 max_sel = int(section.get("max_select") or 0)
                 required = bool(section.get("required")) or min_sel > 0
@@ -447,30 +471,37 @@ class ModifierService:
                 if count < minimum:
                     raise ValidationError(
                         f"El grupo «{label}» requiere al menos {minimum} "
-                        f"opción(es).")
+                        f"unidad(es).")
                 if max_sel and count > max_sel:
                     raise ValidationError(
                         f"El grupo «{label}» permite máximo {max_sel} "
-                        f"opción(es).")
-                for opt in chosen:
+                        f"unidad(es).")
+                for opt, qty in chosen:
                     snapshot.append({
                         "group_id": group["id"],
                         "section_id": int(section.get("id") or 0),
                         "group": label,
                         "modifier_id": opt["id"],
                         "option": opt["name"],
+                        "qty": int(qty),
                         "price_delta": round(float(opt.get("price_delta") or 0), 2),
                     })
         return snapshot
 
     @staticmethod
     def selection_total(snapshot: list[dict]) -> float:
-        return round(sum(float(s.get("price_delta") or 0) for s in snapshot), 2)
+        return round(sum(float(s.get("price_delta") or 0) * int(s.get("qty") or 1)
+                         for s in snapshot), 2)
 
     @staticmethod
     def selection_text(snapshot: list[dict]) -> str:
-        """«Tamaño: Familiar · Salsa: Pesto» (para carrito y cocina)."""
-        return " · ".join(f"{s['group']}: {s['option']}" for s in snapshot)
+        """«Tamaño: Familiar · Pasta: Fettuccine ×2» (para carrito y cocina)."""
+        parts = []
+        for s in snapshot:
+            qty = int(s.get("qty") or 1)
+            label = f"{s['group']}: {s['option']}"
+            parts.append(f"{label} ×{qty}" if qty > 1 else label)
+        return " · ".join(parts)
 
     @staticmethod
     def snapshot_from_json(modifiers_json) -> list[dict]:
@@ -483,6 +514,16 @@ class ModifierService:
     # ==================================================================
     # Ejemplo precargado: «Arma tu pasta»
     # ==================================================================
+    # Precios que traían los insumos de ejemplo en la versión anterior. Si la
+    # opción sigue con ese precio (nadie lo editó), se pasa a 0 porque los
+    # insumos ahora se eligen por unidades y no cambian el precio.
+    _LEGACY_INGREDIENT_PRICES = {
+        "alfredo con champiñones": 15.0, "alfredo de ajo": 10.0,
+        "camarón": 25.0, "salchicha italiana": 15.0,
+        "parmesano": 10.0, "extra queso": 15.0,
+        "ajo tostado": 8.0, "aceite de oliva": 5.0,
+    }
+
     def seed_example(self) -> dict:
         """Crea «Arma tu pasta» como UN solo grupo con secciones (idempotente).
 
@@ -498,17 +539,17 @@ class ModifierService:
               ("Fusilli", 0.0)]),
             ("Salsa", 1, 1, True, 30,
              [("Alfredo", 0.0), ("Pesto", 0.0), ("Boloñesa", 0.0),
-              ("Alfredo con champiñones", 15.0), ("Alfredo de ajo", 10.0)]),
+              ("Alfredo con champiñones", 0.0), ("Alfredo de ajo", 0.0)]),
             ("Proteína", 1, 1, True, 40,
-             [("Pollo", 0.0), ("Camarón", 25.0), ("Champiñones", 0.0),
-              ("Salchicha italiana", 15.0), ("Sin proteína", 0.0)]),
+             [("Pollo", 0.0), ("Camarón", 0.0), ("Champiñones", 0.0),
+              ("Salchicha italiana", 0.0), ("Sin proteína", 0.0)]),
             ("Vegetales", 0, 3, False, 50,
              [("Brócoli", 0.0), ("Pimiento morrón", 0.0), ("Espinaca", 0.0),
               ("Cebolla caramelizada", 0.0), ("Champiñón", 0.0),
               ("Jitomate cherry", 0.0)]),
             ("Aderezo / extra", 0, 0, False, 60,
-             [("Parmesano", 10.0), ("Extra queso", 15.0), ("Ajo tostado", 8.0),
-              ("Pimienta", 0.0), ("Aceite de oliva", 5.0)]),
+             [("Parmesano", 0.0), ("Extra queso", 0.0), ("Ajo tostado", 0.0),
+              ("Pimienta", 0.0), ("Aceite de oliva", 0.0)]),
         ]
 
         # Producto «Arma tu pasta» en la categoría «Pastas»
@@ -577,8 +618,17 @@ class ModifierService:
             for opt_name, price in options:
                 key = opt_name.lower()
                 if key in existing:
+                    opt = existing[key]
+                    # Insumo de ejemplo con el precio viejo: se pasa a 0
+                    # (los insumos se eligen por UNIDADES, no por precio).
+                    legacy_price = self._LEGACY_INGREDIENT_PRICES.get(key)
+                    if (price == 0 and legacy_price is not None
+                            and float(opt.get("price_delta") or 0) == legacy_price):
+                        self.save_option(group_id, opt["name"], 0.0, sort=sort,
+                                         option_id=opt["id"],
+                                         available=bool(opt.get("available", True)))
                     # Asegura que la opción quede en su sección
-                    self.set_option_section(existing[key]["id"], section_id)
+                    self.set_option_section(opt["id"], section_id)
                     continue
                 new_id = self.save_option(group_id, opt_name, price,
                                           sort=sort, section_id=section_id)
