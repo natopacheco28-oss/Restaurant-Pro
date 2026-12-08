@@ -224,15 +224,15 @@ C.Page {
         return out
     }
 
-    // ── ejemplo ──────────────────────────────────────────────────────────
+    // ── ejemplos por defecto ─────────────────────────────────────────────
     function seedExample() {
         if (!Security.unlocked) { page.lockedWarn(); return }
-        var r = Modifiers.seed_example()
+        var r = Modifiers.seed_defaults()
         if (r.ok) {
-            Bridge.notify("Ejemplo creado",
-                          "«Arma tu pasta» está listo: un solo grupo con las "
-                          + "secciones Tamaño, Pasta, Salsa, Proteína, "
-                          + "Vegetales y Aderezo, vinculado al producto.",
+            Bridge.notify("Ejemplos cargados",
+                          "«Arma tu pasta» (un grupo con 6 secciones), "
+                          + "«Término de la carne» y «Extras». "
+                          + "Puedes editarlos o borrarlos y crear los tuyos.",
                           "success")
             page.reload(0)
             for (var i = 0; i < page.groups.length; i++)
@@ -266,7 +266,7 @@ C.Page {
             subtitle: "Grupos con secciones para productos («Arma tu pasta», hamburguesas, etc.)"
             SecondaryButton {
                 iconName: "chef-hat"
-                text: "Ejemplo: Arma tu pasta"
+                text: "Cargar ejemplos"
                 onClicked: page.seedExample()
             }
             PrimaryButton {
@@ -382,7 +382,7 @@ C.Page {
                         Layout.fillWidth: true
                         iconName: "list-checks"
                         title: "Sin modificadores todavía"
-                        detail: "Crea tu primer grupo o genera el ejemplo «Arma tu pasta»."
+                        detail: "Crea tu primer grupo o carga los ejemplos por defecto (editables)."
                     }
                 }
             }

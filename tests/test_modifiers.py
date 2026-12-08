@@ -282,6 +282,37 @@ class TestSeedExample:
         assert modifiers.linked_group_ids(first["product_id"]) == [group["id"]]
         assert modifiers.product_has_modifiers(first["product_id"])
 
+    def test_seed_defaults_creates_examples_once(self, modifiers):
+        first = modifiers.seed_defaults()
+        assert first["created"] is True
+        assert first["default_groups"] == 2
+        names = [g["name"] for g in modifiers.list_groups()]
+        assert names == ["Arma tu pasta", "Término de la carne", "Extras"]
+        assert [o["name"] for o in modifiers.list_groups()[1]["options"]] == [
+            "Raro", "Tres cuartos", "Bien cocido"]
+        second = modifiers.seed_defaults()
+        assert second["created"] is False
+        assert len(modifiers.list_groups()) == 3
+
+    def test_seed_defaults_respects_user_data(self, modifiers):
+        _group(modifiers, "Salsas de la casa", [("Pesto", 0)])
+        result = modifiers.seed_defaults()
+        assert result["created"] is False
+        assert [g["name"] for g in modifiers.list_groups()] == [
+            "Salsas de la casa"]
+
+    def test_seed_defaults_forced_keeps_user_groups(self, modifiers):
+        own, _ = _group(modifiers, "Salsas de la casa", [("Pesto", 0)])
+        result = modifiers.seed_defaults(force=True)
+        assert result["created"] is True
+        names = [g["name"] for g in modifiers.list_groups()]
+        assert "Salsas de la casa" in names
+        assert ["Arma tu pasta", "Término de la carne", "Extras"] == [
+            n for n in names if n != "Salsas de la casa"]
+        assert modifiers.get_group(own) is not None
+        again = modifiers.seed_defaults(force=True)
+        assert again["default_groups"] == 0
+
     def test_seeded_product_is_sellable(self, modifiers, catalog, sales, settings):
         settings.set("ticket.tax_rate", 0)
         modifiers.seed_example()

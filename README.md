@@ -40,8 +40,10 @@ solo para la lógica de negocio, sobre **SQLite**.
   producto; al tocarlo en la caja se abre el armador por secciones con el
   total en vivo, comentario para cocina y chips de notas rápidas («Sin
   cebolla», «Extra queso»…). Las elecciones quedan en la venta, en el
-  ticket y en la comanda de cocina. Incluye botón **«Ejemplo: Arma tu
-  pasta»** para crear la configuración de muestra con un clic.
+  ticket y en la comanda de cocina. En una instalación nueva se crean
+  ejemplos por defecto (Arma tu pasta, Término de la carne y Extras) que
+  puedes editar o borrar; el botón **«Cargar ejemplos»** los agrega o
+  restaura en cualquier momento sin duplicar los existentes.
 - Alta/edición/baja con confirmación y validación (nombre no vacío,
   precio ≥ 0, sin duplicados).
 - Las tablas y listas se actualizan al instante **sin reiniciar** el programa.

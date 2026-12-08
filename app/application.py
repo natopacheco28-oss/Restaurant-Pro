@@ -186,6 +186,14 @@ def build_context() -> None:
     from app.core.services.business_service import BusinessService
 
     ctx.business = BusinessService(db, bus)
+    # Modificadores de ejemplo (solo si no hay ninguno): el usuario puede
+    # editarlos o borrarlos y crear los propios.
+    try:
+        result = ctx.modifiers.seed_defaults()
+        if result.get("created"):
+            log.info("Modificadores de ejemplo creados: %s", result)
+    except Exception as exc:  # noqa: BLE001 — nunca impide el arranque
+        log.warning("No se pudieron crear los modificadores de ejemplo: %s", exc)
     if comanda_server.enabled:
         comanda_server.start()
 

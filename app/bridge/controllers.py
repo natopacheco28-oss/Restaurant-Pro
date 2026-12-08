@@ -1006,6 +1006,16 @@ class ModifiersController(_Base):
             self.dataChanged.emit()
         return out
 
+    @Slot(result="QVariantMap")
+    def seed_defaults(self) -> dict:
+        """Carga/restaura los ejemplos por defecto (no duplica nada)."""
+        out = self.guarded(lambda: self.ctx.modifiers.seed_defaults(force=True),
+                           "Ejemplos cargados")
+        if out.get("ok"):
+            self.ctx.bus.productsChanged.emit()
+            self.dataChanged.emit()
+        return out
+
 
 # Inventario (almacén)
 # ======================================================================

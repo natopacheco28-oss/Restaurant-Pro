@@ -594,6 +594,43 @@ class ModifierService:
                 "product_id": product_id,
                 "product_created": product_created}
 
+    def seed_defaults(self, force: bool = False) -> dict:
+        """Crea los modificadores de EJEMPLO (el usuario puede editarlos).
+
+        Sin `force` solo actúa en una instalación vacía (primer arranque).
+        Con `force` el usuario los pide desde la pantalla Modificadores;
+        nunca duplica los que ya existen (se buscan por nombre).
+        """
+        if not force:
+            has_products = self.db.one("SELECT 1 AS x FROM products LIMIT 1")
+            has_groups = self.db.one(
+                "SELECT 1 AS x FROM modifier_groups LIMIT 1")
+            if has_products or has_groups:
+                return {"created": False, "default_groups": 0}
+
+        out = self.seed_example()
+
+        # Grupos simples de ejemplo (sin secciones), para que se vea que
+        # también se puede usar un grupo plano en cualquier producto.
+        simple = [
+            ("Término de la carne", 1, 1, True, 20,
+             [("Raro", 0.0), ("Tres cuartos", 0.0), ("Bien cocido", 0.0)]),
+            ("Extras", 0, 0, False, 30,
+             [("Queso extra", 15.0), ("Tocino", 20.0), ("Aguacate", 20.0),
+              ("Sin cebolla", 0.0)]),
+        ]
+        created = 0
+        for name, min_s, max_s, required, sort, options in simple:
+            if self.db.one(
+                    "SELECT id FROM modifier_groups WHERE name = ? COLLATE NOCASE",
+                    (name,)) is not None:
+                continue
+            gid = self.create_group(name, min_s, max_s, required, sort)
+            for index, (option, price) in enumerate(options):
+                self.save_option(gid, option, price, sort=index * 10)
+            created += 1
+        return {**out, "created": True, "default_groups": created}
+
     # ==================================================================
     # Internos
     # ==================================================================
