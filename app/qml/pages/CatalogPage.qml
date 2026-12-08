@@ -66,6 +66,11 @@ C.Page {
                 text: "Categorías"
                 onClicked: window.navigate("categorias")
             }
+            SecondaryButton {
+                iconName: "list-checks"
+                text: "Modificadores"
+                onClicked: window.navigate("modificadores")
+            }
             PrimaryButton {
                 iconName: "plus"
                 text: "Nuevo producto"

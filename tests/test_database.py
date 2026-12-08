@@ -13,7 +13,7 @@ def test_migrations_create_schema(db):
     expected = {"categories", "products", "ingredients", "recipes",
                 "cash_sessions", "sales", "sale_items", "movements"}
     assert expected.issubset(tables)
-    assert db.user_version() == 10  # …+v9 propietario+v10 proveedores/gastos
+    assert db.user_version() == 12  # …+v10 proveedores/gastos+v11 modificadores
 
 
 def test_migrations_are_idempotent(db):
@@ -24,7 +24,7 @@ def test_fresh_database_version(tmp_path):
     database = Database(tmp_path / "fresh.db").connect()
     assert database.user_version() == 0
     run_migrations(database, log=lambda msg: None)
-    assert database.user_version() == 10  # …+v9 propietario+v10 proveedores/gastos
+    assert database.user_version() == 12  # …+v10 proveedores/gastos+v11 modificadores
     database.close()
 
 

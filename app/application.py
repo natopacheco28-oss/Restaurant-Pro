@@ -43,6 +43,7 @@ from app.core.services.comanda_service import ComandaService
 from app.core.services.catalog_service import CatalogService
 from app.core.services.customer_service import CustomerService
 from app.core.services.inventory_service import InventoryService
+from app.core.services.modifier_service import ModifierService
 from app.core.services.sales_service import SalesService
 from app.core.services.waiter_service import WaiterService
 from app.core.services.shopping_service import ShoppingService
@@ -144,6 +145,7 @@ def build_context() -> None:
     comandas = ComandaService(db, bus)
 
     catalog = CatalogService(db, bus)
+    modifiers = ModifierService(db, bus)
     customers = CustomerService(db, bus, settings)
     waiters = WaiterService(db, bus)
     sales = SalesService(db, bus, settings, customers=customers)
@@ -176,6 +178,7 @@ def build_context() -> None:
         comandas=comandas,
         customers=customers,
         waiters=waiters,
+        modifiers=modifiers,
     )
     ctx.licensing = licensing
     ctx.comanda_server = comanda_server

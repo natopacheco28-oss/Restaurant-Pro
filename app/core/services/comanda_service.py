@@ -51,7 +51,11 @@ class ComandaService:
         created_by_role: str = "",
     ) -> dict:
         """Crea una comanda con folio incremental. `items`:
-        [{"product_id": int, "name": str, "qty": num, "note": str}, …].
+        [{"product_id": int, "name": str, "qty": num, "note": str,
+           "modifiers": [str, …]}, …].
+
+        `modifiers` es opcional: líneas «Grupo: Opción» (ej. «Salsa: Pesto»)
+        que se muestran a cocina y viajan en el JSON de `items`.
 
         `created_by_id`/`created_by_role`: usuario AUTENTICADO de la APK que
         la crea (propietario). Las comandas de la PC lo dejan vacío: son
@@ -68,11 +72,16 @@ class ComandaService:
                 qty = 1.0
             if qty <= 0:
                 qty = 1.0
+            modifiers = [
+                str(m).strip() for m in (raw.get("modifiers") or [])
+                if str(m).strip()
+            ]
             clean_items.append({
                 "product_id": int(raw.get("product_id") or 0),
                 "name": name,
                 "qty": qty,
                 "note": str(raw.get("note") or "").strip(),
+                "modifiers": modifiers,
             })
         if not clean_items:
             raise ComandaError("La comanda no tiene productos.")
@@ -212,10 +221,16 @@ class ComandaService:
         except json.JSONDecodeError:
             items = []
         row["items"] = items
+        def _item_lines(it: dict) -> list[str]:
+            lines = [f"{it.get('qty', 1)} × {it.get('name', '')}"]
+            for mod in it.get("modifiers") or []:
+                lines.append(f"   · {mod}")
+            if it.get("note"):
+                lines.append(f"   ({it['note']})")
+            return lines
+
         row["items_text"] = "\n".join(
-            f"{it.get('qty', 1)} × {it.get('name', '')}"
-            + (f"  ({it['note']})" if it.get("note") else "")
-            for it in items)
+            line for it in items for line in _item_lines(it))
         row["status_label"] = STATUS_LABELS.get(row.get("status", ""),
                                                 row.get("status"))
         return row

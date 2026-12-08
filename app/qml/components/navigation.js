@@ -10,6 +10,7 @@ var groups = [
     { title: "CATÁLOGO", items: [
         { key: "productos", label: "Productos", icon: "utensils" },
         { key: "categorias", label: "Categorías", icon: "tags" },
+        { key: "modificadores", label: "Modificadores", icon: "list-checks" },
         { key: "inventario", label: "Inventario", icon: "boxes" } ] },
     { title: "ADMINISTRACIÓN", items: [
         { key: "clientes", label: "Clientes", icon: "users" },

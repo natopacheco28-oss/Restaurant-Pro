@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import json
 from typing import Optional
 
 from app.core.database import Database
@@ -138,7 +139,9 @@ class SalesService:
     ) -> dict:
         """Registra la venta, descuenta inventario y devuelve el comprobante.
 
-        `items`: [{"product_id", "name", "unit_price", "quantity", "note"}]
+        `items`: [{"product_id", "name", "unit_price", "quantity", "note",
+        "modifiers"?}] — `modifiers` es la instantánea de los modificadores
+        elegidos (lista de dicts) y se guarda en sale_items.modifiers_json.
         Devuelve {"sale", "items", "low_stock"} — `low_stock` es la lista de
         insumos que quedaron en/bajo su mínimo tras la venta.
         """
@@ -211,7 +214,7 @@ class SalesService:
             )
             # Partidas de la venta
             for item in items:  # noqa: E501
-                self.db.execute(
+                item_id = self.db.execute(
                     """
                     INSERT INTO sale_items
                         (sale_id, product_id, product_name, unit_price, quantity,
@@ -227,6 +230,12 @@ class SalesService:
                         (item.get("note") or "").strip() or None,
                         round(float(item["unit_price"]) * float(item["quantity"]), 2),
                     ),
+                )
+                self.db.execute(
+                    """INSERT INTO sale_item_modifiers
+                           (sale_item_id, modifiers_json) VALUES (?, ?)""",
+                    (item_id,
+                     json.dumps(item.get("modifiers") or [], ensure_ascii=False)),
                 )
                 # Descuento de inventario por receta: PEPS/FEFO con lotes y
                 # registro en el kardex (consumo por venta), en la misma
@@ -297,7 +306,14 @@ class SalesService:
 
     def get_sale_items(self, sale_id: int) -> list[dict]:
         return self.db.query(
-            "SELECT * FROM sale_items WHERE sale_id = ? ORDER BY id", (sale_id,)
+            """
+            SELECT s.*, COALESCE(m.modifiers_json, '[]') AS modifiers_json
+              FROM sale_items s
+              LEFT JOIN sale_item_modifiers m ON m.sale_item_id = s.id
+             WHERE s.sale_id = ?
+             ORDER BY s.id
+            """,
+            (sale_id,),
         )
 
     def list_sales(

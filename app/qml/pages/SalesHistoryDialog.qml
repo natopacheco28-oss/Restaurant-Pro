@@ -76,7 +76,8 @@ DialogWindow {
                     Layout.fillHeight: true
                     model: Pos.saleItems
                     columns: [
-                        { title: "Producto", role: "product_name", w: 2.4 },
+                        { title: "Producto", role: "product_name", w: 1.8 },
+                        { title: "Modificadores", role: "modifiers_text", w: 2.2 },
                         { title: "Cant", role: "quantity", w: 1, fmt: "qty", align: "right" },
                         { title: "Importe", role: "line_total", w: 1.4, fmt: "money", align: "right" }
                     ]

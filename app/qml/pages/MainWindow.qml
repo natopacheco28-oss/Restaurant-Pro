@@ -185,6 +185,7 @@ C.ApplicationWindow {
         case "pedidos": return ordersComp
         case "mesas": return tablesComp
         case "productos": return productsComp
+        case "modificadores": return modifiersComp
         case "categorias": return categoriesComp
         case "inventario": return inventoryComp
         case "clientes": return customersComp
@@ -206,6 +207,7 @@ C.ApplicationWindow {
     Component { id: tablesComp; TablesPage { } }
     Component { id: productsComp; CatalogPage { } }
     Component { id: categoriesComp; CategoriesPage { } }
+    Component { id: modifiersComp; ModifiersPage { } }
     Component { id: inventoryComp; InventoryPage { } }
     Component { id: customersComp; CustomersPage { } }
     Component { id: suppliersComp; SuppliersPage { } }

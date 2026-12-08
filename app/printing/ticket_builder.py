@@ -26,6 +26,21 @@ def fmt_qty(quantity: float) -> str:
     return text or "0"
 
 
+def _parse_modifiers(raw) -> list[dict]:
+    """Parsea sale_items.modifiers_json → lista de dicts (tolerante)."""
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        return [m for m in raw if isinstance(m, dict)]
+    try:
+        import json
+
+        data = json.loads(raw)
+    except Exception:
+        return []
+    return [m for m in data if isinstance(m, dict)] if isinstance(data, list) else []
+
+
 # ----------------------------------------------------------------------
 # Utilidades de alineación por caracteres
 # ----------------------------------------------------------------------
@@ -138,6 +153,21 @@ def build_ticket_text(
         amount = money(float(item.get("unit_price", 0)) * float(item.get("quantity", 0)),
                        currency)
         lines.append(_split_lr(f"{qty} x {name}", amount, width))
+        # Modificadores («Arma tu pasta»): una sub-línea por opción
+        for mod in _parse_modifiers(item.get("modifiers_json")):
+            group = str(mod.get("group") or "").strip()
+            option = str(mod.get("option") or "").strip()
+            if not option:
+                continue
+            label = f"{group}: {option}" if group else option
+            try:
+                delta = float(mod.get("price_delta") or 0)
+            except (TypeError, ValueError):
+                delta = 0.0
+            if delta:
+                label += f" (+{money(delta, currency)})"
+            for ln in _wrap(f"» {label}", width - 2):
+                lines.append(f"  {ln}")
         note = (item.get("note") or "").strip()
         if note:
             # Sin nota NO se imprime el «»» suelto (salía un renglón vacío)

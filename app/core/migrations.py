@@ -330,6 +330,79 @@ CREATE TABLE IF NOT EXISTS expenses (
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
 """
 
+# --- v11: modificadores de productos («Arma tu pasta» estilo Loyverse) ----
+# Grupos de modificadores reutilizables (Tamaño, Salsa, Proteína, Vegetales…)
+# con opciones de precio libre (incluida la opción Individual/Familiar),
+# vinculados a productos. Cada partida vendida guarda una INSTANTÁNEA en
+# sale_item_modifiers para que el ticket/historial no cambie si el grupo se
+# edita después.
+SCHEMA_V11 = """
+CREATE TABLE IF NOT EXISTS modifier_groups (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+    min_select  INTEGER NOT NULL DEFAULT 0,
+    max_select  INTEGER NOT NULL DEFAULT 1,   -- 0 = sin límite
+    required    INTEGER NOT NULL DEFAULT 0,
+    sort        INTEGER NOT NULL DEFAULT 0,
+    active      INTEGER NOT NULL DEFAULT 1,
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+CREATE TABLE IF NOT EXISTS modifiers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id    INTEGER NOT NULL REFERENCES modifier_groups(id) ON DELETE CASCADE,
+    name        TEXT    NOT NULL,
+    price_delta REAL    NOT NULL DEFAULT 0,   -- puede ser negativo
+    available   INTEGER NOT NULL DEFAULT 1,
+    sort        INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (group_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS product_modifier_groups (
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    group_id   INTEGER NOT NULL REFERENCES modifier_groups(id) ON DELETE CASCADE,
+    sort       INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (product_id, group_id)
+);
+
+-- Instantánea de lo elegido en cada partida (JSON). Tabla hija (en vez de
+-- ALTER TABLE sale_items) para que la migración sea reejecutable.
+CREATE TABLE IF NOT EXISTS sale_item_modifiers (
+    sale_item_id   INTEGER PRIMARY KEY REFERENCES sale_items(id) ON DELETE CASCADE,
+    modifiers_json TEXT    NOT NULL DEFAULT '[]'
+);
+
+CREATE INDEX IF NOT EXISTS idx_modifiers_group ON modifiers(group_id, sort, id);
+CREATE INDEX IF NOT EXISTS idx_pmg_product ON product_modifier_groups(product_id);
+"""
+
+# --- v12: secciones dentro de un grupo («todo en un solo grupo») ---------
+# Un grupo puede contener secciones (Tamaño, Salsa, Proteína…), cada una con
+# sus propias reglas (mín./máx./obligatoria). Las opciones sin sección usan
+# las reglas del grupo (compatibilidad con grupos simples).
+SCHEMA_V12 = """
+CREATE TABLE IF NOT EXISTS modifier_sections (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id    INTEGER NOT NULL REFERENCES modifier_groups(id) ON DELETE CASCADE,
+    name        TEXT    NOT NULL,
+    min_select  INTEGER NOT NULL DEFAULT 0,
+    max_select  INTEGER NOT NULL DEFAULT 1,   -- 0 = sin límite
+    required    INTEGER NOT NULL DEFAULT 0,
+    sort        INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
+    UNIQUE (group_id, name)
+);
+
+-- Vincula opción ↔ sección (1 opción pertenece, como máximo, a 1 sección)
+CREATE TABLE IF NOT EXISTS modifier_section_options (
+    section_id  INTEGER NOT NULL REFERENCES modifier_sections(id) ON DELETE CASCADE,
+    modifier_id INTEGER NOT NULL PRIMARY KEY REFERENCES modifiers(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_msections_group ON modifier_sections(group_id, sort, id);
+CREATE INDEX IF NOT EXISTS idx_mso_section ON modifier_section_options(section_id);
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
@@ -341,6 +414,8 @@ MIGRATIONS: dict[int, list[str]] = {
     8: [SCHEMA_V8],
     9: [SCHEMA_V9],
     10: [SCHEMA_V10],
+    11: [SCHEMA_V11],
+    12: [SCHEMA_V12],
 }
 
 

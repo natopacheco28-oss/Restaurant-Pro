@@ -102,7 +102,7 @@ class CartModel(TableModel):
     def __init__(self, parent=None):
         super().__init__(
             ["product_id", "name", "unit_price", "quantity", "note",
-             "line_total", "image"], parent)
+             "line_total", "image", "modifiers_text"], parent)
 
 
 class SalesModel(TableModel):
@@ -115,8 +115,8 @@ class SalesModel(TableModel):
 class SaleItemsModel(TableModel):
     def __init__(self, parent=None):
         super().__init__(
-            ["product_name", "unit_price", "quantity", "note", "line_total"],
-            parent)
+            ["product_name", "unit_price", "quantity", "note", "line_total",
+             "modifiers_text"], parent)
 
 
 class IngredientsModel(TableModel):

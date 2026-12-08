@@ -31,6 +31,17 @@ solo para la lógica de negocio, sobre **SQLite**.
 - Productos y categorías: nombre, precio, categoría, imagen opcional
   (se copia a `data/imgs`) y disponibilidad.
 - **Receta opcional**: insumos del inventario que consume cada producto.
+- **Modificadores «Arma tu pasta»** (estilo Loyverse): UNA sola
+  configuración «Arma tu pasta» con **secciones** (Tamaño: Individual /
+  Para compartir / Familiar, Pasta, Salsa, Proteína, Vegetales, Aderezo /
+  extra). Cada sección tiene sus propias reglas (mínimo, máximo y si es
+  obligatoria) y cada opción puede sumar un precio extra. Las reglas del
+  grupo aplican solo a las opciones sin sección. Se vincula a cualquier
+  producto; al tocarlo en la caja se abre el armador por secciones con el
+  total en vivo, comentario para cocina y chips de notas rápidas («Sin
+  cebolla», «Extra queso»…). Las elecciones quedan en la venta, en el
+  ticket y en la comanda de cocina. Incluye botón **«Ejemplo: Arma tu
+  pasta»** para crear la configuración de muestra con un clic.
 - Alta/edición/baja con confirmación y validación (nombre no vacío,
   precio ≥ 0, sin duplicados).
 - Las tablas y listas se actualizan al instante **sin reiniciar** el programa.
@@ -152,8 +163,9 @@ solo para la lógica de negocio, sobre **SQLite**.
   y copia previa de la base actual). Carpeta de respaldos configurable.
 - **Migraciones de esquema versionadas** (`PRAGMA user_version`) para
   actualizar sin perder datos. La v2 añadió lotes con caducidad, kardex
-  extendido, stock ideal, listas de compras y alertas atendidas — sin tocar
-  los datos existentes.
+  extendido, stock ideal, listas de compras y alertas atendidas; la v11
+  añadió los modificadores («Arma tu pasta») — sin tocar los datos
+  existentes.
 
 ### ⚙️ Ajustes
 - Datos del restaurante: nombre, eslogan, teléfono, dirección, **RFC/dato
@@ -249,7 +261,7 @@ edición por primera vez (menú de usuario → «Desbloquear edición…»).
 ### Pruebas
 
 ```bash
-pytest                          # 135 pruebas (servicios, puente QML, widgets, BD, tickets, respaldos)
+pytest                          # 469 pruebas (servicios, puente QML, widgets, BD, tickets, respaldos)
 python scripts/smoke_test.py    # importa todos los módulos de la app
 python scripts/smoke_qml.py     # arranca la interfaz QML real (offscreen) y captura PNG
 ```
@@ -361,6 +373,10 @@ Mesero: Ana
 ----------------------------------------
 1 x Hamburguesa clásica            $120.00
   » sin cebolla
+1 x Arma tu pasta                  $155.00
+  » Tamaño: Familiar (+$60.00)
+  » Salsa: Pesto
+  » Proteína: Pollo
 1 x Coca 500 ml                     $25.00
 ----------------------------------------
 Subtotal                           $145.00

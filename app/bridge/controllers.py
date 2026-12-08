@@ -6,6 +6,7 @@ Properties y Signals para la interfaz QML.
 """
 from __future__ import annotations
 
+import json
 import os
 from datetime import date, timedelta
 from typing import Any, Optional
@@ -47,6 +48,30 @@ MOVEMENT_TYPES = {"entrada": "Entrada", "salida": "Salida", "merma": "Merma",
 MERMA_REASONS = ["Caducidad", "Daño o rotura", "Error de preparación",
                  "Degustación", "Otros"]
 PAPER_WIDTHS = {32: "58 mm (32 col.)", 48: "80 mm (48 col.)"}
+
+
+def modifiers_text(modifiers_json) -> str:
+    """Instantánea JSON → «Tamaño: Familiar · Salsa: Pesto» (para UI/cocina)."""
+    if not modifiers_json:
+        return ""
+    if isinstance(modifiers_json, list):
+        data = modifiers_json
+    else:
+        try:
+            data = json.loads(modifiers_json)
+        except Exception:
+            return ""
+    parts = []
+    for mod in data or []:
+        if not isinstance(mod, dict):
+            continue
+        group = str(mod.get("group") or "").strip()
+        option = str(mod.get("option") or "").strip()
+        if group and option:
+            parts.append(f"{group}: {option}")
+        elif option:
+            parts.append(option)
+    return " · ".join(parts)
 
 
 def _ok(**kwargs) -> dict:
@@ -364,35 +389,104 @@ class PosController(_Base):
 
     # --- carrito --------------------------------------------------------
     def _refresh_cart(self) -> None:
-        rows = [dict(item, line_total=round(
-            float(item["unit_price"]) * float(item["quantity"]), 2),
-            image=self._cart_images.get(item.get("product_id"), ""))
-            for item in self._cart_data]
+        rows = []
+        for item in self._cart_data:
+            row = {k: v for k, v in item.items() if k != "_merge_key"}
+            row["line_total"] = round(
+                float(item["unit_price"]) * float(item["quantity"]), 2)
+            row["image"] = self._cart_images.get(item.get("product_id"), "")
+            rows.append(row)
         self._cart_model.set_rows(rows)
         self.cartChanged.emit()
+
+    def _push_cart_item(self, product: dict, unit_price: float,
+                        quantity: float, note: str,
+                        modifiers: list) -> None:
+        """Agrega o fusiona una partida (misma opción = se suman cantidades)."""
+        try:
+            self._cart_images[int(product["id"])] = str(product.get("image") or "")
+        except (KeyError, IndexError, TypeError):
+            pass
+        note = (note or "").strip()
+        modifier_ids = tuple(m["modifier_id"] for m in modifiers)
+        merge_key = (int(product["id"]), modifier_ids, note)
+        for item in self._cart_data:
+            if item.get("_merge_key") == merge_key:
+                item["quantity"] = round(item["quantity"] + float(quantity), 3)
+                self._refresh_cart()
+                return
+        self._cart_data.append({
+            "product_id": int(product["id"]),
+            "name": product["name"],
+            "unit_price": round(float(unit_price), 2),
+            "quantity": float(quantity),
+            "note": note,
+            "modifiers": list(modifiers),
+            "modifiers_text": modifiers_text(modifiers),
+            "_merge_key": merge_key,
+        })
+        self._refresh_cart()
 
     @Slot(int)
     def add_to_cart(self, product_id: int) -> None:
         product = self.ctx.catalog.get_product(int(product_id))
         if product is None:
             return
-        for item in self._cart_data:
-            if item["product_id"] == int(product_id) and not item["note"]:
-                item["quantity"] = round(item["quantity"] + 1, 3)
-                self._refresh_cart()
-                return
+        self._push_cart_item(product, float(product["price"]), 1.0, "", [])
+
+    @Slot(int, result=bool)
+    def product_has_modifiers(self, product_id: int) -> bool:
         try:
-            self._cart_images[int(product_id)] = str(product["image"] or "")
-        except (KeyError, IndexError, TypeError):
-            pass
-        self._cart_data.append({
-            "product_id": int(product_id),
-            "name": product["name"],
-            "unit_price": float(product["price"]),
-            "quantity": 1.0,
-            "note": "",
-        })
-        self._refresh_cart()
+            return bool(self.ctx.modifiers.product_has_modifiers(
+                int(product_id)))
+        except Exception:
+            return False
+
+    @Slot(int, result="QVariantMap")
+    def product_modifier_options(self, product_id: int) -> dict:
+        """Datos para el diálogo «Arma tu pasta» (grupos + opciones)."""
+        product = self.ctx.catalog.get_product(int(product_id))
+        if product is None:
+            return _fail("Producto no encontrado.")
+        groups = self.ctx.modifiers.groups_for_product(int(product_id))
+        return _ok(
+            product={"id": int(product["id"]), "name": product["name"],
+                     "price": float(product["price"]),
+                     "image": product.get("image") or ""},
+            groups=[{
+                "id": g["id"], "name": g["name"],
+                "min_select": g["min_select"], "max_select": g["max_select"],
+                "required": g["required"],
+                "sections": [{
+                    "id": s["id"], "name": s["name"],
+                    "min_select": s["min_select"],
+                    "max_select": s["max_select"],
+                    "required": s["required"],
+                    "options": [{"id": o["id"], "name": o["name"],
+                                 "price_delta": o["price_delta"]}
+                                for o in s["options"]],
+                } for s in g.get("sections", [])],
+                "options": [{"id": o["id"], "name": o["name"],
+                             "price_delta": o["price_delta"]}
+                            for o in g["options"]],
+            } for g in groups])
+
+    @Slot(int, "QVariantList", str, result="QVariantMap")
+    def add_to_cart_with_options(self, product_id: int, modifier_ids,
+                                 note: str) -> dict:
+        product = self.ctx.catalog.get_product(int(product_id))
+        if product is None:
+            return _fail("Producto no encontrado.")
+        try:
+            groups = self.ctx.modifiers.groups_for_product(int(product_id))
+            snapshot = self.ctx.modifiers.validate_selection(groups,
+                                                             modifier_ids)
+        except Exception as exc:
+            return _fail(str(exc))
+        unit_price = float(product["price"]) + \
+            self.ctx.modifiers.selection_total(snapshot)
+        self._push_cart_item(product, unit_price, 1.0, note, snapshot)
+        return _ok(message="Agregado al ticket")
 
     @Slot(str, float, float, str, result="QVariantMap")
     def add_comanda(self, name: str, quantity: float, price: float,
@@ -410,6 +504,8 @@ class PosController(_Base):
             "unit_price": round(float(price), 2),
             "quantity": float(quantity),
             "note": note.strip(),
+            "modifiers": [],
+            "modifiers_text": "",
             # La comanda F2 ya se envió a cocina: al cobrar no se reenvía
             "kitchen_sent": True,
         })
@@ -430,7 +526,13 @@ class PosController(_Base):
     @Slot(int, str)
     def set_note(self, row: int, note: str) -> None:
         if 0 <= row < len(self._cart_data):
-            self._cart_data[row]["note"] = note.strip()
+            item = self._cart_data[row]
+            item["note"] = note.strip()
+            item["_merge_key"] = (
+                item.get("product_id"),
+                tuple(m["modifier_id"] for m in item.get("modifiers", [])),
+                item["note"],
+            )
             self._refresh_cart()
 
     @Slot(int)
@@ -470,7 +572,9 @@ class PosController(_Base):
 
         def run():
             result = self.ctx.sales.checkout(
-                items=[{k: v for k, v in i.items() if k != "kitchen_sent"}
+                items=[{k: v for k, v in i.items()
+                        if k not in ("kitchen_sent", "_merge_key",
+                                     "modifiers_text")}
                        for i in self._cart_data],
                 order_type=self._order_type,
                 payment_method=method,
@@ -560,7 +664,10 @@ class PosController(_Base):
                 items=[{"product_id": i.get("product_id") or 0,
                         "name": str(i.get("name") or ""),
                         "qty": float(i.get("quantity") or 1),
-                        "note": str(i.get("note") or "")} for i in pending],
+                        "note": str(i.get("note") or ""),
+                        "modifiers": [f"{m.get('group')}: {m.get('option')}"
+                                      for m in (i.get("modifiers") or [])]}
+                       for i in pending],
                 waiter=waiter,
                 table_name=table if order_type == "mesa" else "",
                 note=" · ".join(parts),
@@ -611,8 +718,10 @@ class PosController(_Base):
     @Slot(int)
     def load_sale_items(self, sale_id: int) -> None:
         try:
-            self._sale_items_model.set_rows(
-                self.ctx.sales.get_sale_items(int(sale_id)))
+            rows = self.ctx.sales.get_sale_items(int(sale_id))
+            for row in rows:
+                row["modifiers_text"] = modifiers_text(row.get("modifiers_json"))
+            self._sale_items_model.set_rows(rows)
         except Exception:
             self._sale_items_model.set_rows([])
 
@@ -753,6 +862,151 @@ class CatalogController(_Base):
 
 
 # ======================================================================
+# Modificadores («Arma tu pasta» — estilo Loyverse)
+# ======================================================================
+
+class ModifiersController(_Base):
+    dataChanged = Signal()
+
+    def __init__(self, ctx, parent=None):
+        super().__init__(ctx, parent)
+
+    @Slot(result="QVariantList")
+    def groups(self) -> list:
+        """Todos los grupos con sus opciones y contadores."""
+        return self.ctx.modifiers.list_groups(include_options=True)
+
+    @Slot(int, result="QVariantList")
+    def group_sections(self, group_id: int) -> list:
+        """Secciones de un grupo (cada una con sus opciones)."""
+        return self.ctx.modifiers.list_sections(int(group_id))
+
+    @Slot("QVariantMap", result="QVariantMap")
+    def save_section(self, args: dict) -> dict:
+        section_id = int(args.get("id") or 0)
+        group_id = int(args.get("group_id") or 0)
+        name = str(args.get("name") or "")
+        min_select = int(args.get("min_select") or 0)
+        max_select = int(args.get("max_select") or 0)
+        required = bool(args.get("required"))
+        sort = int(args.get("sort") or 0)
+
+        def run():
+            if section_id:
+                self.ctx.modifiers.update_section(
+                    section_id, name, min_select, max_select, required, sort)
+                return {"id": section_id}
+            return {"id": self.ctx.modifiers.create_section(
+                group_id, name, min_select, max_select, required, sort)}
+
+        out = self.guarded(run, "Sección guardada")
+        if out.get("ok"):
+            self.dataChanged.emit()
+        return out
+
+    @Slot(int, result="QVariantMap")
+    def delete_section(self, section_id: int) -> dict:
+        out = self.guarded(
+            lambda: (self.ctx.modifiers.delete_section(int(section_id)), {}) and {},
+            "Sección eliminada (las opciones quedan sin sección)")
+        if out.get("ok"):
+            self.dataChanged.emit()
+        return out
+
+    @Slot(int, result="QVariantMap")
+    def group(self, group_id: int) -> dict:
+        group = self.ctx.modifiers.get_group(int(group_id))
+        return _ok(group=group) if group else _fail("Grupo no encontrado.")
+
+    @Slot("QVariantMap", result="QVariantMap")
+    def save_group(self, args: dict) -> dict:
+        group_id = args.get("id") or 0
+        payload = {
+            "name": str(args.get("name") or ""),
+            "min_select": int(args.get("min_select") or 0),
+            "max_select": int(args.get("max_select") or 0),
+            "required": bool(args.get("required")),
+            "sort": int(args.get("sort") or 0),
+            "active": bool(args.get("active", True)),
+        }
+
+        def run():
+            if int(group_id):
+                self.ctx.modifiers.update_group(
+                    int(group_id), payload["name"], payload["min_select"],
+                    payload["max_select"], payload["required"],
+                    payload["sort"], payload["active"])
+                return {"id": int(group_id)}
+            return {"id": self.ctx.modifiers.create_group(
+                payload["name"], payload["min_select"], payload["max_select"],
+                payload["required"], payload["sort"])}
+
+        out = self.guarded(run, "Grupo guardado")
+        if out.get("ok"):
+            self.dataChanged.emit()
+        return out
+
+    @Slot(int, result="QVariantMap")
+    def delete_group(self, group_id: int) -> dict:
+        out = self.guarded(
+            lambda: (self.ctx.modifiers.delete_group(int(group_id)), {}) and {},
+            "Grupo eliminado")
+        if out.get("ok"):
+            self.dataChanged.emit()
+        return out
+
+    @Slot(int, str, float, int, int, bool, int, result="QVariantMap")
+    def save_option(self, group_id: int, name: str, price_delta: float,
+                    sort: int, option_id: int, available: bool,
+                    section_id: int = 0) -> dict:
+        # section_id = -1 → no tocar; 0 → quitar de sección; >0 → asignar
+        section_arg = None if int(section_id) < 0 else int(section_id)
+        out = self.guarded(
+            lambda: {"id": self.ctx.modifiers.save_option(
+                int(group_id), name, float(price_delta), int(sort),
+                int(option_id) or None, bool(available),
+                section_id=section_arg)},
+            "Opción guardada")
+        if out.get("ok"):
+            self.dataChanged.emit()
+        return out
+
+    @Slot(int, result="QVariantMap")
+    def delete_option(self, option_id: int) -> dict:
+        out = self.guarded(
+            lambda: (self.ctx.modifiers.delete_option(int(option_id)), {}) and {},
+            "Opción eliminada")
+        if out.get("ok"):
+            self.dataChanged.emit()
+        return out
+
+    @Slot(int, result="QVariantList")
+    def group_products(self, group_id: int) -> list:
+        """Productos con casilla marcada si tienen vinculado el grupo."""
+        return self.ctx.modifiers.products_with_link_state(int(group_id))
+
+    @Slot(int, int, bool, result="QVariantMap")
+    def set_product_link(self, product_id: int, group_id: int,
+                         linked: bool) -> dict:
+        out = self.guarded(
+            lambda: (self.ctx.modifiers.set_group_linked(
+                int(product_id), int(group_id), bool(linked)), {}) and {},
+            "Vínculo actualizado")
+        if out.get("ok"):
+            self.dataChanged.emit()
+        return out
+
+    @Slot(result="QVariantMap")
+    def seed_example(self) -> dict:
+        """Crea el grupo de ejemplo «Arma tu pasta» (idempotente)."""
+        out = self.guarded(self.ctx.modifiers.seed_example,
+                           "Ejemplo «Arma tu pasta» listo")
+        if out.get("ok"):
+            self.ctx.bus.productsChanged.emit()
+            self.dataChanged.emit()
+        return out
+
+
 # Inventario (almacén)
 # ======================================================================
 
@@ -3112,6 +3366,7 @@ class Bridge(_Base):
         self.clients = CustomersController(ctx, self)
         self.waiters = WaitersController(ctx, self)
         self.business = BusinessController(ctx, self)
+        self.modifiers = ModifiersController(ctx, self)
         # El branding (nombre/logo en la barra principal) se refresca con
         # cualquier cambio de ajustes hecho desde QML.
         self.settings.settingsChanged.connect(self.bridge._refresh_branding)
@@ -3119,7 +3374,7 @@ class Bridge(_Base):
             self.bridge, self.theme, self.pos, self.catalog, self.inventory,
             self.stats, self.settings, self.security, self.alerts,
             self.comandas, self.licensing, self.clients, self.waiters,
-            self.business,
+            self.business, self.modifiers,
         ]
         self._connect_bus()
         self._register(engine)
@@ -3164,6 +3419,7 @@ class Bridge(_Base):
         context.setContextProperty("Clients", self.clients)
         context.setContextProperty("Waiters", self.waiters)
         context.setContextProperty("Business", self.business)
+        context.setContextProperty("Modifiers", self.modifiers)
 
 
 def install(ctx, engine) -> Bridge:

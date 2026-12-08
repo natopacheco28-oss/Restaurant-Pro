@@ -58,6 +58,21 @@ C.Page {
         return v === "tarjeta" ? "credit-card" : v === "transferencia" ? "landmark" : "banknote"
     }
 
+    // Productos con modificadores («Arma tu pasta») abren el selector;
+    // el resto se agregan directo al ticket.
+    function handleAdd(p) {
+        if (Pos.product_has_modifiers(p.id))
+            buildPastaDialog.openFor(p.id)
+        else
+            Pos.add_to_cart(p.id)
+    }
+
+    function editNote(row, current) {
+        noteDialog.row = row
+        noteField.text = current || ""
+        noteDialog.open()
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: Theme.sectionGap
@@ -200,7 +215,7 @@ C.Page {
                                 price: Bridge.money(model.price)
                                 image: model.image || ""
                                 available: !!model.available
-                                onAddClicked: if (model.available) Pos.add_to_cart(model.id)
+                                onAddClicked: if (model.available) page.handleAdd(model)
                             }
                         }
 
@@ -316,7 +331,7 @@ C.Page {
 
                         delegate: Item {
                             width: cartList.width
-                            height: 64
+                            height: (model.modifiers_text && model.modifiers_text.length > 0) ? 88 : 64
 
                             Rectangle {
                                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -344,6 +359,16 @@ C.Page {
                                         font.pixelSize: Theme.fontBody
                                         font.weight: Font.DemiBold
                                         color: T.text
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        visible: model.modifiers_text && model.modifiers_text.length > 0
+                                        text: model.modifiers_text || ""
+                                        font.pixelSize: Theme.fontSmall
+                                        color: T.accent
+                                        wrapMode: Text.WordWrap
+                                        maximumLineCount: 2
                                         elide: Text.ElideRight
                                     }
                                     Text {
@@ -398,6 +423,14 @@ C.Page {
                                             onClicked: Pos.change_quantity(index, 1)
                                         }
                                     }
+                                }
+                                IconButton {
+                                    Layout.preferredWidth: 28
+                                    Layout.preferredHeight: 28
+                                    iconName: "message-square"
+                                    iconSize: 14
+                                    tip: "Comentario para cocina"
+                                    onClicked: page.editNote(index, model.note || "")
                                 }
                                 IconButton {
                                     Layout.preferredWidth: 28
@@ -613,6 +646,86 @@ C.Page {
         }
     }
 
+    // Comentario rápido por partida (para cocina)
+    DialogWindow {
+        id: noteDialog
+        property int row: -1
+        property var quickNotes: ["Sin cebolla", "Sin picante", "Extra queso",
+                                  "Salsa aparte", "Extra picante", "Para llevar"]
+
+        function save() {
+            if (row >= 0) Pos.set_note(row, noteField.text)
+            close()
+        }
+
+        preferredWidth: 440
+        standardButtons: C.Dialog.NoButton
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 10
+
+            Text {
+                text: "Comentario para cocina"
+                font.pixelSize: Theme.fontSubtitle
+                font.weight: Font.DemiBold
+                color: T.text
+            }
+            Field {
+                id: noteField
+                Layout.fillWidth: true
+                placeholderOverride: "Ej. sin cebolla, extra queso…"
+                onAccepted: noteDialog.save()
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Repeater {
+                    model: noteDialog.quickNotes
+                    delegate: Rectangle {
+                        id: chip
+                        required property string modelData
+                        width: chipText.implicitWidth + 20
+                        height: 26
+                        radius: 13
+                        color: chipMouse.containsMouse ? T.selected : T.subtle
+                        border.width: 1
+                        border.color: T.border
+                        Text {
+                            id: chipText
+                            anchors.centerIn: parent
+                            text: modelData
+                            font.pixelSize: Theme.fontSmall
+                            color: T.text
+                        }
+                        MouseArea {
+                            id: chipMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                var cur = noteField.text.trim()
+                                var parts = cur.length > 0 ? cur.split(",") : []
+                                for (var i = 0; i < parts.length; i++)
+                                    if (parts[i].trim().toLowerCase() === modelData.toLowerCase())
+                                        return
+                                parts.push(modelData)
+                                noteField.text = parts.join(", ").replace(/^,\s*/, "")
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                SecondaryButton { text: "Cancelar"; onClicked: noteDialog.close() }
+                PrimaryButton { text: "Guardar"; iconName: "check"; onClicked: noteDialog.save() }
+            }
+        }
+    }
+
+    BuildPastaDialog { id: buildPastaDialog }
     ChargeDialog { id: chargeDialog }
     ComandaDialog { id: comandaDialog }
     CashDialog { id: cashDialog }
