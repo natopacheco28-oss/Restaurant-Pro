@@ -219,7 +219,8 @@ DialogWindow {
 
         Text {
             Layout.fillWidth: true
-            text: "Elige las unidades de cada insumo. Al abrir viene 1 de cada uno."
+            text: "Elige las unidades de cada insumo: toca el insumo o usa los botones − y +. "
+                  + "Al abrir viene 1 de cada uno."
             font.pixelSize: Theme.fontSmall
             color: T.textSec
             wrapMode: Text.WordWrap
@@ -316,6 +317,23 @@ DialogWindow {
                                                 anchors.fill: parent
                                                 anchors.leftMargin: 8
                                                 spacing: 8
+                                                // Marca de selección: indica que el insumo ya está elegido.
+                                                Rectangle {
+                                                    Layout.preferredWidth: 18
+                                                    Layout.preferredHeight: 18
+                                                    Layout.alignment: Qt.AlignVCenter
+                                                    radius: 9
+                                                    color: optionRow.isSelected ? T.accent : "transparent"
+                                                    border.width: 1
+                                                    border.color: optionRow.isSelected ? T.accent : T.borderStrong
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        visible: optionRow.isSelected
+                                                        text: "✓"
+                                                        font.pixelSize: 12
+                                                        color: T.white
+                                                    }
+                                                }
                                                 Text {
                                                     Layout.fillWidth: true
                                                     text: modelData.name
@@ -344,11 +362,16 @@ DialogWindow {
                                         }
 
                                         // selector de unidades: − 1 +
+                                        // (los tamaños van con Layout.* porque dentro de
+                                        // un RowLayout la propiedad width se ignora)
                                         RowLayout {
                                             spacing: 0
+                                            Layout.alignment: Qt.AlignVCenter
 
                                             Rectangle {
-                                                width: 26; height: 26; radius: 6
+                                                Layout.preferredWidth: 26
+                                                Layout.preferredHeight: 26
+                                                radius: 6
                                                 color: minusMouse.containsMouse && optionRow.qty > 0
                                                        ? T.hover : T.subtle
                                                 border.width: 1
@@ -369,15 +392,19 @@ DialogWindow {
                                                 }
                                             }
                                             Text {
-                                                width: 30
-                                                text: optionRow.qty
+                                                Layout.preferredWidth: 34
+                                                Layout.preferredHeight: 26
+                                                verticalAlignment: Text.AlignVCenter
                                                 horizontalAlignment: Text.AlignHCenter
+                                                text: optionRow.qty
                                                 font.pixelSize: Theme.fontBody
                                                 font.weight: optionRow.qty > 0 ? Font.DemiBold : Font.Normal
                                                 color: optionRow.qty > 0 ? T.text : T.textSec
                                             }
                                             Rectangle {
-                                                width: 26; height: 26; radius: 6
+                                                Layout.preferredWidth: 26
+                                                Layout.preferredHeight: 26
+                                                radius: 6
                                                 color: plusMouse.containsMouse ? T.hover : T.subtle
                                                 border.width: 1
                                                 border.color: T.border
