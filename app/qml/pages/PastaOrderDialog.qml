@@ -280,6 +280,7 @@ C.Dialog {
                                         border.color: chosen ? T.accent : T.border
 
                                         RowLayout {
+                                            z: 1
                                             anchors.fill: parent
                                             anchors.leftMargin: 10
                                             anchors.rightMargin: 8
@@ -318,7 +319,7 @@ C.Dialog {
                                         }
                                         MouseArea {
                                             anchors.fill: parent
-                                            z: -1
+                                            z: 0
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: dlg.toggleOption(categoryCard.modelData, optionRow.modelData)
                                         }
