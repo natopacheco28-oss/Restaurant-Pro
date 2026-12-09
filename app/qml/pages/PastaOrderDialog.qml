@@ -20,7 +20,12 @@ C.Dialog{
         productId=pid;productData=r.product||{};categories=r.categories||[];selected=({})
         expandedId=categories.length?categories[0].id:0;errorText="";noteField.text="";open()
     }
-    function count(c){var n=0;var a=c.options||[];for(var i=0;i<a.length;i++)if(selected[a[i].id])n++;return n}
+    function count(c){var n=0;var a=c.options||[];for(var i=0;i<a.length;i++)if(Number(selected[a[i].id]||0)>0)n++;return n}
+    function addOption(c,id,qty){
+        var next=({});for(var k in selected)next[k]=selected[k]
+        if(c.selection_mode==="single"){var a=c.options||[];for(var i=0;i<a.length;i++)delete next[a[i].id]}
+        next[id]=Math.max(1,Math.min(99,Number(qty||1)));selected=next;errorText=""
+    }
     function toggle(c,id){
         var next=({});for(var k in selected)next[k]=true
         if(c.selection_mode==="single"){var a=c.options||[];for(var i=0;i<a.length;i++)delete next[a[i].id];next[id]=true}
@@ -29,7 +34,7 @@ C.Dialog{
     }
     readonly property real extras:{
         var n=0;for(var i=0;i<categories.length;i++){var a=categories[i].options||[]
-        for(var j=0;j<a.length;j++)if(selected[a[j].id])n+=Number(a[j].price||0)}
+        for(var j=0;j<a.length;j++)if(Number(selected[a[j].id]||0)>0)n+=Number(a[j].price||0)*Number(selected[a[j].id])}
         return Math.round(n*100)/100
     }
     readonly property real total:Number(productData.price||0)+extras
@@ -39,8 +44,8 @@ C.Dialog{
         return true
     }
     function confirmAdd(){
-        var ids=[];for(var k in selected)if(selected[k])ids.push(Number(k))
-        var r=Pos.add_to_cart_with_pasta(productId,ids,noteField.text.trim())
+        var quantities=({});for(var k in selected)if(Number(selected[k]||0)>0)quantities[k]=Number(selected[k])
+        var r=Pos.add_to_cart_with_pasta(productId,quantities,noteField.text.trim())
         if(r.ok)close();else errorText=r.message||"Revisa tu selección."
     }
     contentItem:ColumnLayout{
@@ -84,20 +89,27 @@ C.Dialog{
                                     model:cat.modelData.options
                                     delegate:Rectangle{
                                         id:opt;required property var modelData
-                                        Layout.fillWidth:true;Layout.preferredHeight:43;radius:8
-                                        property bool chosen:!!dlg.selected[modelData.id]
-                                        color:chosen?T.selected:mouse.containsMouse?T.hover:T.subtle
+                                        Layout.fillWidth:true;Layout.preferredHeight:54;radius:8
+                                        property int chosenQty:Number(dlg.selected[modelData.id]||0)
+                                        property bool chosen:chosenQty>0
+                                        color:chosen?T.selected:T.subtle
                                         border.width:chosen?2:1;border.color:chosen?T.accent:T.border
                                         RowLayout{
-                                            anchors.fill:parent;anchors.leftMargin:9;anchors.rightMargin:9;spacing:8
-                                            Icon{name:opt.chosen?"check-circle-2":"circle";size:17;color:opt.chosen?T.accent:T.textMuted}
-                                            Text{Layout.fillWidth:true;text:modelData.name;font.pixelSize:Theme.fontBody
-                                                font.weight:opt.chosen?Font.DemiBold:Font.Normal;color:T.text}
-                                            Text{visible:Number(modelData.price||0)>0;text:"+"+Bridge.money(Number(modelData.price||0))
-                                                font.pixelSize:Theme.fontSmall;color:T.textSec}
+                                            anchors.fill:parent;anchors.leftMargin:10;anchors.rightMargin:8;spacing:8
+                                            ColumnLayout{Layout.fillWidth:true;spacing:1
+                                                Text{Layout.fillWidth:true;text:opt.modelData.name;font.pixelSize:Theme.fontBody
+                                                    font.weight:opt.chosen?Font.DemiBold:Font.Normal;color:T.text;elide:Text.ElideRight}
+                                                Text{visible:Number(opt.modelData.price||0)>0
+                                                    text:"+"+Bridge.money(Number(opt.modelData.price||0))+" por unidad"
+                                                    font.pixelSize:Theme.fontSmall;color:T.textSec}
+                                            }
+                                            C.SpinBox{id:qtyBox;Layout.preferredWidth:92;Layout.preferredHeight:38
+                                                from:1;to:99;value:1;editable:true;enabled:!opt.chosen}
+                                            AppButton{size:"small";variant:opt.chosen?"secondary":"primary"
+                                                iconName:opt.chosen?"check":"plus";text:opt.chosen?"Agregado":"Agregar"
+                                                enabled:!opt.chosen
+                                                onClicked:dlg.addOption(cat.modelData,opt.modelData.id,qtyBox.value)}
                                         }
-                                        MouseArea{id:mouse;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor
-                                            onClicked:dlg.toggle(cat.modelData,modelData.id)}
                                     }
                                 }
                                 EmptyState{visible:cat.modelData.options.length===0;Layout.fillWidth:true
