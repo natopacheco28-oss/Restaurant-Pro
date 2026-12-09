@@ -434,6 +434,15 @@ CREATE TABLE IF NOT EXISTS pasta_config_state (
 );
 """
 
+# --- v14: reglas completas de selección del configurador de pastas ------
+SCHEMA_V14 = """
+ALTER TABLE pasta_categories ADD COLUMN min_select INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pasta_categories ADD COLUMN max_select INTEGER NOT NULL DEFAULT 0;
+UPDATE pasta_categories
+SET min_select = CASE WHEN required=1 THEN 1 ELSE 0 END,
+    max_select = CASE WHEN selection_mode='single' THEN 1 ELSE 0 END;
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
@@ -448,6 +457,7 @@ MIGRATIONS: dict[int, list[str]] = {
     11: [SCHEMA_V11],
     12: [SCHEMA_V12],
     13: [SCHEMA_V13],
+    14: [SCHEMA_V14],
 }
 
 
