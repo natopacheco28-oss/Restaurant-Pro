@@ -48,13 +48,16 @@ def test_custom_minimum_and_maximum_selection(pastas):
     first = pastas.save_option(cid, "Queso", 5)
     second = pastas.save_option(cid, "Aceituna", 2)
     third = pastas.save_option(cid, "Elote", 1)
-    # La categoría no es obligatoria por bandera, pero su mínimo configurado sí aplica.
+    # Las categorías base obligatorias también deben quedar completas.
+    required_ids = [category["options"][0]["id"] for category in pastas.list_categories(active_only=True)
+                    if category["required"]]
+    # El mínimo configurado de Toppings se valida independientemente del indicador required.
     with pytest.raises(ValidationError, match="Toppings"):
-        pastas.validate_selection([])
-    assert len(pastas.validate_selection([first])) == 1
-    assert len(pastas.validate_selection([first, second])) == 2
+        pastas.validate_selection(required_ids)
+    assert len(pastas.validate_selection(required_ids + [first])) == len(required_ids) + 1
+    assert len(pastas.validate_selection(required_ids + [first, second])) == len(required_ids) + 2
     with pytest.raises(ValidationError, match="máximo 2"):
-        pastas.validate_selection([first, second, third])
+        pastas.validate_selection(required_ids + [first, second, third])
 
 def test_regular_product_does_not_use_pasta_builder(pastas,catalog):
     pastas.ensure_defaults()
