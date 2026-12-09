@@ -22,9 +22,22 @@ C.Dialog{
     }
     function count(c){var n=0;var a=c.options||[];for(var i=0;i<a.length;i++)if(Number(selected[a[i].id]||0)>0)n++;return n}
     function addOption(c,id,qty){
-        var next=({});for(var k in selected)next[k]=selected[k]
-        if(c.selection_mode==="single"){var a=c.options||[];for(var i=0;i<a.length;i++)delete next[a[i].id]}
-        next[id]=Math.max(1,Math.min(99,Number(qty||1)));selected=next;errorText=""
+        var next=({})
+        for(var k in selected) next[k]=selected[k]
+        if(c.selection_mode==="single"){
+            var a=c.options||[]
+            for(var i=0;i<a.length;i++) delete next[a[i].id]
+        }
+        next[id]=Math.max(1,Math.min(99,Number(qty||1)))
+        selected=next
+        errorText=""
+    }
+    function changeOptionQuantity(id,qty){
+        if(Number(selected[id]||0)<=0) return
+        var next=({})
+        for(var k in selected) next[k]=selected[k]
+        next[id]=Math.max(1,Math.min(99,Number(qty||1)))
+        selected=next
     }
     function toggle(c,id){
         var next=({});for(var k in selected)next[k]=true
@@ -104,10 +117,13 @@ C.Dialog{
                                                     font.pixelSize:Theme.fontSmall;color:T.textSec}
                                             }
                                             C.SpinBox{id:qtyBox;Layout.preferredWidth:92;Layout.preferredHeight:38
-                                                from:1;to:99;value:opt.chosen?opt.chosenQty:1;editable:true}
-                                            AppButton{size:"small";variant:opt.chosen?"secondary":"primary"
-                                                iconName:opt.chosen?"check":"plus";text:opt.chosen?"Actualizar":"Agregar"
+                                                from:1;to:99;value:opt.chosen?opt.chosenQty:1;editable:true
+                                                onValueModified:dlg.changeOptionQuantity(opt.modelData.id,value)}
+                                            AppButton{size:"small";variant:"primary"
+                                                iconName:"plus";text:"Agregar"
+                                                visible:!opt.chosen
                                                 onClicked:dlg.addOption(cat.modelData,opt.modelData.id,qtyBox.value)}
+                                            StatusBadge{visible:opt.chosen;kind:"success";text:"Agregado"}
                                         }
                                     }
                                 }
