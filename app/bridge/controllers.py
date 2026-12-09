@@ -873,10 +873,14 @@ class PastaController(_Base):
             required = bool(args.get("required", False))
             sort = int(args.get("sort") or 0)
             active = bool(args.get("active", True))
+            min_select = int(args.get("min_select", 1 if required else 0))
+            max_select = int(args.get("max_select", 1 if mode == "single" else 0))
             if cid:
-                self.ctx.pastas.update_category(cid, name, mode, required, sort, active)
+                self.ctx.pastas.update_category(cid, name, mode, required, sort, active,
+                                                min_select, max_select)
                 return {"id": cid}
-            return {"id": self.ctx.pastas.create_category(name, mode, required, sort, active)}
+            return {"id": self.ctx.pastas.create_category(name, mode, required, sort, active,
+                                                          min_select, max_select)}
         out = self.guarded(run, "Categoría guardada")
         if out.get("ok"):
             self.dataChanged.emit()
