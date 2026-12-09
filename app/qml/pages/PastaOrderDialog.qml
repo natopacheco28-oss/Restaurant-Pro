@@ -8,19 +8,20 @@ C.Dialog {
     id: dlg
     modal: true
     anchors.centerIn: C.Overlay.overlay
-    width: Math.min(660, parent ? parent.width - 30 : 660)
-    height: Math.min(740, parent ? parent.height - 30 : 740)
+    width: Math.min(720, parent ? parent.width - 28 : 720)
+    height: Math.min(790, parent ? parent.height - 28 : 790)
     padding: 18
-    title: "Personaliza tu pasta"
+    title: "Arma tu pasta"
     standardButtons: C.Dialog.NoButton
+
+    signal chargePastaRequested()
+    signal editOptionsRequested()
 
     property int productId: 0
     property var productData: ({})
     property var categories: []
-    // option_id -> cantidad. Este diálogo es exclusivamente de selección de venta.
-    // No consulta ni modifica Security.unlocked.
     property var selected: ({})
-    property int expandedId: 0
+    property int expandedIndex: 0
     property string errorText: ""
 
     function openFor(pid) {
@@ -33,59 +34,95 @@ C.Dialog {
         productData = result.product || {}
         categories = result.categories || []
         selected = ({})
-        expandedId = categories.length ? categories[0].id : 0
+        expandedIndex = categories.length ? 0 : -1
         errorText = ""
         noteField.text = ""
         open()
     }
 
-    function count(category) {
-        var total = 0
+    function selectedCount(category) {
+        var n = 0
         var options = category.options || []
         for (var i = 0; i < options.length; i++)
-            if (Number(selected[options[i].id] || 0) > 0) total++
-        return total
+            if (Number(selected[options[i].id] || 0) > 0) n++
+        return n
     }
 
-    function categorySummary(category) {
+    function summary(category) {
         var parts = []
         var options = category.options || []
         for (var i = 0; i < options.length; i++) {
-            var quantity = Number(selected[options[i].id] || 0)
-            if (quantity > 0)
-                parts.push((quantity > 1 ? quantity + " × " : "") + options[i].name)
+            var qty = Number(selected[options[i].id] || 0)
+            if (qty > 0) parts.push((qty > 1 ? qty + " × " : "") + options[i].name)
         }
-        return parts.join(", ")
+        return parts.length ? parts.join(", ") : (category.required ? "Pendiente" : "Opcional")
     }
 
-    function addOption(category, option, quantity) {
-        if (!option) return
+    function categoryMin(category) {
+        return Number(category.min_select !== undefined ? category.min_select : (category.required ? 1 : 0))
+    }
+
+    function categoryMax(category) {
+        return Number(category.max_select !== undefined ? category.max_select : (category.selection_mode === "single" ? 1 : 0))
+    }
+
+    function toggleOption(category, option) {
         var next = ({})
         for (var key in selected) next[key] = selected[key]
-
-        // Categorías de elección única reemplazan la selección anterior.
-        if (category.selection_mode === "single") {
-            var options = category.options || []
-            for (var i = 0; i < options.length; i++)
-                delete next[options[i].id]
+        var current = Number(next[option.id] || 0)
+        if (current > 0) {
+            delete next[option.id]
+        } else {
+            var max = categoryMax(category)
+            if (category.selection_mode === "single") {
+                var opts = category.options || []
+                for (var i = 0; i < opts.length; i++) delete next[opts[i].id]
+            } else if (max > 0 && selectedCount(category) >= max) {
+                errorText = "Esta categoría permite como máximo " + max + " selección(es)."
+                return
+            }
+            next[option.id] = 1
         }
-
-        next[option.id] = Math.max(1, Math.min(99, Number(quantity || 1)))
         selected = next
+        errorText = ""
+        if (category.selection_mode === "single" && Number(selected[option.id] || 0) > 0)
+            advanceCategory()
+    }
+
+    function setQuantity(optionId, quantity) {
+        if (Number(selected[optionId] || 0) <= 0) return
+        var next = ({})
+        for (var key in selected) next[key] = selected[key]
+        next[optionId] = Math.max(1, Math.min(99, Number(quantity || 1)))
+        selected = next
+    }
+
+    function advanceCategory() {
+        if (expandedIndex < 0 || expandedIndex >= categories.length) return
+        var category = categories[expandedIndex]
+        if (selectedCount(category) < categoryMin(category)) {
+            errorText = "Selecciona al menos " + categoryMin(category) + " opción(es) en «" + category.name + "»."
+            return
+        }
+        errorText = ""
+        expandedIndex = expandedIndex < categories.length - 1 ? expandedIndex + 1 : -1
+    }
+
+    function openCategory(index) {
+        expandedIndex = expandedIndex === index ? -1 : index
         errorText = ""
     }
 
     readonly property real extras: {
-        var amount = 0
+        var total = 0
         for (var i = 0; i < categories.length; i++) {
             var options = categories[i].options || []
             for (var j = 0; j < options.length; j++) {
-                var quantity = Number(selected[options[j].id] || 0)
-                if (quantity > 0)
-                    amount += Number(options[j].price || 0) * quantity
+                var qty = Number(selected[options[j].id] || 0)
+                if (qty > 0) total += Number(options[j].price || 0) * qty
             }
         }
-        return Math.round(amount * 100) / 100
+        return Math.round(total * 100) / 100
     }
 
     readonly property real total: Number(productData.price || 0) + extras
@@ -93,23 +130,34 @@ C.Dialog {
     readonly property bool valid: {
         for (var i = 0; i < categories.length; i++) {
             var category = categories[i]
-            if (category.required && count(category) === 0)
-                return false
-            if (category.selection_mode === "single" && count(category) > 1)
-                return false
+            var count = selectedCount(category)
+            var min = categoryMin(category)
+            var max = categoryMax(category)
+            if (count < min || (max > 0 && count > max)) return false
+            if (category.selection_mode === "single" && count > 1) return false
         }
-        return true
+        return categories.length > 0
     }
 
-    function confirmAdd() {
-        var quantities = ({})
-        for (var key in selected) {
-            var quantity = Number(selected[key] || 0)
-            if (quantity > 0) quantities[key] = quantity
+    function submitPasta(chargeOnly) {
+        if (chargeOnly && Pos.cart.count > 0) {
+            errorText = "Para cobrar solo esta pasta, primero termina el ticket actual. Si deseas combinar productos, usa Agregar al carrito."
+            return
         }
+        if (!valid) {
+            errorText = "Completa las selecciones obligatorias antes de continuar."
+            return
+        }
+        var quantities = ({})
+        for (var key in selected)
+            if (Number(selected[key] || 0) > 0) quantities[key] = Number(selected[key])
         var result = Pos.add_to_cart_with_pasta(productId, quantities, noteField.text.trim())
-        if (result.ok) close()
-        else errorText = result.message || "Revisa tu selección."
+        if (!result.ok) {
+            errorText = result.message || "No se pudo agregar la pasta."
+            return
+        }
+        close()
+        if (chargeOnly) chargePastaRequested()
     }
 
     contentItem: ColumnLayout {
@@ -117,17 +165,17 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 10
+            spacing: 12
             ProductThumbnail {
-                Layout.preferredWidth: 58
-                Layout.preferredHeight: 58
+                Layout.preferredWidth: 64
+                Layout.preferredHeight: 64
                 source: dlg.productData.image || ""
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 2
                 Text {
-                    text: dlg.productData.name || "Pasta"
+                    text: dlg.productData.name || "Arma tu pasta"
                     font.pixelSize: Theme.fontSubtitle
                     font.weight: Font.DemiBold
                     color: T.text
@@ -137,11 +185,14 @@ C.Dialog {
                     font.pixelSize: Theme.fontSmall
                     color: T.textSec
                 }
-                Text {
-                    text: "Abre cada categoría y selecciona una opción y su cantidad."
-                    font.pixelSize: Theme.fontSmall
-                    color: T.textSec
-                    wrapMode: Text.WordWrap
+            }
+            AppButton {
+                variant: "secondary"
+                iconName: "settings-2"
+                text: "Editar opciones"
+                onClicked: {
+                    dlg.close()
+                    dlg.editOptionsRequested()
                 }
             }
         }
@@ -164,141 +215,140 @@ C.Dialog {
                     delegate: Rectangle {
                         id: categoryCard
                         required property var modelData
+                        required property int index
                         Layout.fillWidth: true
-                        radius: 9
+                        radius: 10
                         color: T.surface
-                        border.width: 1
-                        border.color: T.border
-                        property bool expanded: dlg.expandedId === modelData.id
+                        border.width: dlg.expandedIndex === index ? 2 : 1
+                        border.color: dlg.expandedIndex === index ? T.accent : T.border
 
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: 10
                             spacing: 8
 
-                            // Encabezado de acordeón: como un selector desplegable.
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: headerRow.implicitHeight
+                                implicitHeight: 38
                                 color: "transparent"
-
                                 RowLayout {
-                                    id: headerRow
                                     anchors.fill: parent
-                                    spacing: 9
-
+                                    spacing: 10
+                                    Icon {
+                                        name: dlg.expandedIndex === categoryCard.index ? "chevron-down" : "chevron-right"
+                                        size: 18
+                                        color: T.accent
+                                    }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: categoryCard.modelData.name
+                                        text: (categoryCard.index + 1) + ". " + categoryCard.modelData.name
                                         font.pixelSize: Theme.fontBody
                                         font.weight: Font.DemiBold
                                         color: T.text
                                     }
-
                                     Text {
-                                        visible: dlg.count(categoryCard.modelData) > 0
-                                        text: dlg.count(categoryCard.modelData) + " seleccionada(s)"
+                                        Layout.maximumWidth: 300
+                                        text: dlg.summary(categoryCard.modelData)
                                         font.pixelSize: Theme.fontSmall
-                                        color: T.success
-                                    }
-
-                                    Icon {
-                                        name: categoryCard.expanded ? "chevron-up" : "chevron-down"
-                                        size: 18
-                                        color: T.textSec
+                                        color: dlg.selectedCount(categoryCard.modelData) > 0 ? T.accent : T.textSec
+                                        elide: Text.ElideRight
                                     }
                                 }
-
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: dlg.expandedId = categoryCard.expanded ? 0 : categoryCard.modelData.id
+                                    onClicked: dlg.openCategory(categoryCard.index)
                                 }
-                            }
-
-                            Text {
-                                Layout.fillWidth: true
-                                visible: !categoryCard.expanded && dlg.categorySummary(categoryCard.modelData).length > 0
-                                text: dlg.categorySummary(categoryCard.modelData)
-                                font.pixelSize: Theme.fontSmall
-                                color: T.accent
-                                wrapMode: Text.WordWrap
                             }
 
                             ColumnLayout {
-                                visible: categoryCard.expanded
+                                visible: dlg.expandedIndex === categoryCard.index
                                 Layout.fillWidth: true
-                                spacing: 8
+                                spacing: 5
 
-                                // Selector desplegable tipo Rufus con las opciones de esta categoría.
-                                C.ComboBox {
-                                    id: optionSelector
-                                    Layout.fillWidth: true
+                                Repeater {
                                     model: categoryCard.modelData.options || []
-                                    textRole: "name"
-                                    currentIndex: -1
-                                    displayText: currentIndex < 0 ? "Selecciona " + categoryCard.modelData.name + "…" : currentText
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-
-                                    Text {
-                                        text: optionSelector.currentIndex >= 0
-                                              ? (Number(categoryCard.modelData.options[optionSelector.currentIndex].price || 0) > 0
-                                                 ? "+" + Bridge.money(Number(categoryCard.modelData.options[optionSelector.currentIndex].price)) + " por unidad"
-                                                 : "Sin costo adicional")
-                                              : "Elige una opción de la lista"
+                                    delegate: Rectangle {
+                                        id: optionRow
+                                        required property var modelData
                                         Layout.fillWidth: true
-                                        font.pixelSize: Theme.fontSmall
-                                        color: T.textSec
-                                        elide: Text.ElideRight
-                                    }
+                                        Layout.preferredHeight: 48
+                                        radius: 7
+                                        property bool chosen: Number(dlg.selected[modelData.id] || 0) > 0
+                                        color: chosen ? T.selected : T.subtle
+                                        border.width: chosen ? 1.5 : 1
+                                        border.color: chosen ? T.accent : T.border
 
-                                    C.SpinBox {
-                                        id: optionQuantity
-                                        Layout.preferredWidth: 92
-                                        Layout.preferredHeight: 38
-                                        from: 1
-                                        to: 99
-                                        value: 1
-                                        editable: true
-                                    }
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 8
+                                            spacing: 9
 
-                                    AppButton {
-                                        size: "small"
-                                        variant: "primary"
-                                        iconName: "plus"
-                                        text: "Agregar"
-                                        enabled: optionSelector.currentIndex >= 0
-                                        onClicked: {
-                                            dlg.addOption(
-                                                categoryCard.modelData,
-                                                categoryCard.modelData.options[optionSelector.currentIndex],
-                                                optionQuantity.value
-                                            )
-                                            optionSelector.currentIndex = -1
-                                            optionQuantity.value = 1
+                                            Icon {
+                                                name: optionRow.chosen
+                                                      ? (categoryCard.modelData.selection_mode === "single" ? "circle-dot" : "square-check")
+                                                      : (categoryCard.modelData.selection_mode === "single" ? "circle" : "square")
+                                                size: 18
+                                                color: optionRow.chosen ? T.accent : T.textSec
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: optionRow.modelData.name
+                                                font.pixelSize: Theme.fontBody
+                                                font.weight: optionRow.chosen ? Font.DemiBold : Font.Normal
+                                                color: T.text
+                                            }
+                                            Text {
+                                                text: Number(optionRow.modelData.price || 0) > 0
+                                                      ? "+" + Bridge.money(Number(optionRow.modelData.price)) : "Incluido"
+                                                font.pixelSize: Theme.fontSmall
+                                                color: T.textSec
+                                            }
+                                            C.SpinBox {
+                                                id: optionQty
+                                                visible: categoryCard.modelData.selection_mode === "multiple" && optionRow.chosen
+                                                Layout.preferredWidth: 88
+                                                Layout.preferredHeight: 34
+                                                from: 1; to: 99
+                                                value: optionRow.chosen ? Number(dlg.selected[optionRow.modelData.id] || 1) : 1
+                                                editable: true
+                                                onValueModified: dlg.setQuantity(optionRow.modelData.id, value)
+                                            }
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: dlg.toggleOption(categoryCard.modelData, optionRow.modelData)
                                         }
                                     }
                                 }
 
                                 Text {
                                     Layout.fillWidth: true
-                                    visible: dlg.categorySummary(categoryCard.modelData).length > 0
-                                    text: "Seleccionado: " + dlg.categorySummary(categoryCard.modelData)
-                                    font.pixelSize: Theme.fontSmall
-                                    color: T.success
-                                    wrapMode: Text.WordWrap
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
                                     visible: (categoryCard.modelData.options || []).length === 0
                                     text: "No hay opciones disponibles en esta categoría."
-                                    font.pixelSize: Theme.fontSmall
                                     color: T.textSec
+                                    font.pixelSize: Theme.fontSmall
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Elige " + (categoryCard.modelData.selection_mode === "single" ? "una opción." : "las opciones que quieras.")
+                                        color: T.textSec
+                                        font.pixelSize: Theme.fontSmall
+                                    }
+                                    AppButton {
+                                        visible: categoryCard.modelData.selection_mode === "multiple"
+                                        variant: "primary"
+                                        size: "small"
+                                        iconName: "arrow-right"
+                                        text: "Siguiente"
+                                        enabled: dlg.selectedCount(categoryCard.modelData) >= dlg.categoryMin(categoryCard.modelData)
+                                        onClicked: dlg.advanceCategory()
+                                    }
                                 }
                             }
                         }
@@ -333,24 +383,36 @@ C.Dialog {
 
         RowLayout {
             Layout.fillWidth: true
+            spacing: 12
+            ColumnLayout {
+                spacing: 1
+                Text { text: "Base"; font.pixelSize: Theme.fontSmall; color: T.textSec }
+                Text { text: Bridge.money(Number(dlg.productData.price || 0)); font.pixelSize: Theme.fontBody; font.weight: Font.DemiBold; color: T.text }
+            }
+            ColumnLayout {
+                spacing: 1
+                Text { text: "Extras"; font.pixelSize: Theme.fontSmall; color: T.textSec }
+                Text { text: Bridge.money(dlg.extras); font.pixelSize: Theme.fontBody; font.weight: Font.DemiBold; color: T.text }
+            }
             ColumnLayout {
                 spacing: 1
                 Text { text: "Total"; font.pixelSize: Theme.fontSmall; color: T.textSec }
-                Text {
-                    text: Bridge.money(dlg.total)
-                    font.pixelSize: Theme.fontSubtitle
-                    font.weight: Font.Bold
-                    color: T.text
-                }
+                Text { text: Bridge.money(dlg.total); font.pixelSize: Theme.fontSubtitle; font.weight: Font.Bold; color: T.accent }
             }
             Item { Layout.fillWidth: true }
-            AppButton { variant: "secondary"; text: "Cancelar"; onClicked: dlg.close() }
+            AppButton {
+                variant: "secondary"
+                iconName: "wallet"
+                text: "Cobrar solo la pasta"
+                enabled: dlg.valid && Pos.cart.count === 0
+                onClicked: dlg.submitPasta(true)
+            }
             AppButton {
                 variant: "primary"
-                iconName: "check"
-                text: "Agregar al ticket"
+                iconName: "shopping-cart"
+                text: "Agregar al carrito"
                 enabled: dlg.valid
-                onClicked: dlg.confirmAdd()
+                onClicked: dlg.submitPasta(false)
             }
         }
     }
