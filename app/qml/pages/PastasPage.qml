@@ -325,6 +325,14 @@ C.Page {
                                         Layout.preferredWidth: 104
                                         from: 0; to: 99
                                         value: Number(catCard.modelData.max_select || 0)
+                                        enabled: catMode.currentIndex !== 0
+                                    }
+                                    Text { text: "Orden"; color: T.textSec; font.pixelSize: Theme.fontSmall }
+                                    C.SpinBox {
+                                        id: catSort
+                                        Layout.preferredWidth: 82
+                                        from: 0; to: 9999
+                                        value: Number(catCard.modelData.sort || 0)
                                     }
                                     Item { Layout.fillWidth: true }
                                 }
@@ -339,8 +347,9 @@ C.Page {
                                         onClicked: page.saveCategory(
                                             catCard.modelData.id, catName.text,
                                             catMode.currentIndex === 0 ? "single" : "multiple",
-                                            catRequired.checked, catCard.modelData.sort,
-                                            catActive.checked, catMin.value, catMax.value
+                                            catRequired.checked, catSort.value,
+                                            catActive.checked, catMin.value,
+                                            catMode.currentIndex === 0 ? 1 : catMax.value
                                         )
                                     }
                                 }
