@@ -318,6 +318,7 @@ C.Dialog {
                                         }
                                         MouseArea {
                                             anchors.fill: parent
+                                            z: -1
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: dlg.toggleOption(categoryCard.modelData, optionRow.modelData)
                                         }
