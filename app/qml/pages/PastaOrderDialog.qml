@@ -104,10 +104,9 @@ C.Dialog{
                                                     font.pixelSize:Theme.fontSmall;color:T.textSec}
                                             }
                                             C.SpinBox{id:qtyBox;Layout.preferredWidth:92;Layout.preferredHeight:38
-                                                from:1;to:99;value:1;editable:true;enabled:!opt.chosen}
+                                                from:1;to:99;value:opt.chosen?opt.chosenQty:1;editable:true}
                                             AppButton{size:"small";variant:opt.chosen?"secondary":"primary"
-                                                iconName:opt.chosen?"check":"plus";text:opt.chosen?"Agregado":"Agregar"
-                                                enabled:!opt.chosen
+                                                iconName:opt.chosen?"check":"plus";text:opt.chosen?"Actualizar":"Agregar"
                                                 onClicked:dlg.addOption(cat.modelData,opt.modelData.id,qtyBox.value)}
                                         }
                                     }
