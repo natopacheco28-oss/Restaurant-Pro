@@ -439,7 +439,7 @@ C.Page {
                                         anchors.margins: 8
                                         spacing: 8
 
-                                        TextField {
+                                        C.TextField {
                                             id: newOptName
                                             Layout.fillWidth: true
                                             placeholderText: "Nombre de la nueva opción"
@@ -460,7 +460,7 @@ C.Page {
                                             Layout.fillWidth: true
                                             spacing: 8
 
-                                            TextField {
+                                            C.TextField {
                                                 id: newOptPrice
                                                 Layout.preferredWidth: 112
                                                 Layout.minimumWidth: 96
