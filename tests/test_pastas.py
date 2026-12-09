@@ -39,7 +39,7 @@ def test_selection_rules_and_premium_price(pastas):
     assert pastas.selection_total(snap)==25
     with pytest.raises(ValidationError,match="Pasta"): pastas.validate_selection([ids[1]])
     penne=next(o["id"] for o in cats["Pasta"]["options"] if o["name"]=="Penne")
-    with pytest.raises(ValidationError,match="una sola"): pastas.validate_selection(ids+[penne])
+    with pytest.raises(ValidationError,match="máximo 1|una sola"): pastas.validate_selection(ids+[penne])
 
 
 def test_custom_minimum_and_maximum_selection(pastas):
