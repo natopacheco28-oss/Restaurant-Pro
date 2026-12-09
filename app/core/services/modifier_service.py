@@ -603,9 +603,13 @@ class ModifierService:
         # (mismos nombres y mismas opciones semilla) → se fusionan al grupo único
         legacy_removed = 0
         legacy_cleanup = [
-            (name, options) for name, _min, _max, _req, _sort, options in spec
-        ] + legacy_standalone
-        for name, options in legacy_cleanup:
+            (name, options, min_s, max_s, required)
+            for name, min_s, max_s, required, _sort, options in spec
+        ] + [
+            ("Tamaño", legacy_standalone[0][1], 1, 1, True),
+            ("Pasta", legacy_standalone[1][1], 0, 1, False),
+        ]
+        for name, options, expected_min, expected_max, expected_required in legacy_cleanup:
             row = self.db.one(
                 "SELECT id FROM modifier_groups WHERE name = ? COLLATE NOCASE",
                 (name,))
@@ -623,7 +627,18 @@ class ModifierService:
             expected_prices = {
                 name.lower(): round(float(price), 2) for name, price in options
             }
+            group_rules_match = (
+                int(self.db.one(
+                    "SELECT min_select FROM modifier_groups WHERE id = ?",
+                    (gid,))["min_select"] or 0) == expected_min
+                and int(self.db.one(
+                    "SELECT max_select FROM modifier_groups WHERE id = ?",
+                    (gid,))["max_select"] or 0) == expected_max
+                and bool(self.db.one(
+                    "SELECT required FROM modifier_groups WHERE id = ?",
+                    (gid,))["required"]) is expected_required)
             untouched = (actual_prices == expected_prices
+                         and group_rules_match
                          and all(pid == product_id for pid in linked))
             if untouched:
                 self.delete_group(gid)
