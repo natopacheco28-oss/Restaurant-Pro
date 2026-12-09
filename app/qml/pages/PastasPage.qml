@@ -41,7 +41,7 @@ C.Page {
         if (!n) return
         var r = Pastas.save_category({
             id: 0, name: n, selection_mode: "multiple", required: false,
-            sort: categories.length * 10, active: true
+            sort: categories.length * 10, active: true, min_select: 0, max_select: 0
         })
         if (r.ok) {
             newCategoryField.text = ""
@@ -50,11 +50,11 @@ C.Page {
         report(r)
     }
 
-    function saveCategory(id, name, mode, required, sort, active) {
+    function saveCategory(id, name, mode, required, sort, active, minSelect, maxSelect) {
         if (!Security.unlocked) { locked(); return }
         report(Pastas.save_category({
             id: id, name: name, selection_mode: mode, required: required,
-            sort: sort, active: active
+            sort: sort, active: active, min_select: minSelect, max_select: maxSelect
         }))
     }
 
@@ -302,6 +302,31 @@ C.Page {
                                         text: "Obligatoria"
                                         checked: catCard.modelData.required
                                     }
+                                    C.CheckBox {
+                                        id: catActive
+                                        text: "Activa"
+                                        checked: catCard.modelData.active
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Text { text: "Mínimo"; color: T.textSec; font.pixelSize: Theme.fontSmall }
+                                    C.SpinBox {
+                                        id: catMin
+                                        Layout.preferredWidth: 86
+                                        from: 0; to: 99
+                                        value: Number(catCard.modelData.min_select || 0)
+                                    }
+                                    Text { text: "Máximo (0 = sin límite)"; color: T.textSec; font.pixelSize: Theme.fontSmall }
+                                    C.SpinBox {
+                                        id: catMax
+                                        Layout.preferredWidth: 104
+                                        from: 0; to: 99
+                                        value: Number(catCard.modelData.max_select || 0)
+                                    }
+                                    Item { Layout.fillWidth: true }
                                 }
 
                                 RowLayout {
@@ -315,7 +340,7 @@ C.Page {
                                             catCard.modelData.id, catName.text,
                                             catMode.currentIndex === 0 ? "single" : "multiple",
                                             catRequired.checked, catCard.modelData.sort,
-                                            catCard.modelData.active
+                                            catActive.checked, catMin.value, catMax.value
                                         )
                                     }
                                 }
