@@ -421,6 +421,12 @@ C.Page {
                                                         border.width: 1
                                                     }
                                                 }
+                                                C.SpinBox {
+                                                    id: optSort
+                                                    Layout.preferredWidth: 82
+                                                    from: 0; to: 9999
+                                                    value: Number(optionCard.modelData.sort || 0)
+                                                }
                                             }
 
                                             RowLayout {
@@ -442,7 +448,7 @@ C.Page {
                                                     onClicked: page.saveOption(
                                                         catCard.modelData.id, optionCard.modelData.id,
                                                         optName.text, optPrice.text,
-                                                        optionCard.modelData.sort, optAvailable.checked
+                                                        optSort.value, optAvailable.checked
                                                     )
                                                 }
 
