@@ -490,7 +490,7 @@ def run_migrations(db: Database, log: Callable[[str], None] | None = None) -> in
             migration_sql.append("""
                 UPDATE pasta_categories
                 SET min_select = CASE WHEN required=1 THEN 1 ELSE 0 END,
-                    max_select = CASE WHEN selection_mode='single' THEN 1 ELSE 0 END
+                    max_select = CASE WHEN selection_mode='single' THEN 1 ELSE 0 END;
             """)
         script = (
             "BEGIN IMMEDIATE;\n"
