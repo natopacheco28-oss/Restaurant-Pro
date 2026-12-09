@@ -476,9 +476,25 @@ def run_migrations(db: Database, log: Callable[[str], None] | None = None) -> in
         if version <= current:
             continue
         logger(f"Aplicando migración v{version}…")
+        migration_sql = list(MIGRATIONS[version])
+        # Algunas pruebas/instalaciones pueden tener el esquema más reciente
+        # pero un user_version antiguo (p. ej. al reconstruir una migración).
+        # La v14 agrega columnas de forma condicional para ser reejecutable.
+        if version == 14:
+            existing = {row["name"] for row in db.query("PRAGMA table_info(pasta_categories)")}
+            migration_sql = []
+            if "min_select" not in existing:
+                migration_sql.append("ALTER TABLE pasta_categories ADD COLUMN min_select INTEGER NOT NULL DEFAULT 0;")
+            if "max_select" not in existing:
+                migration_sql.append("ALTER TABLE pasta_categories ADD COLUMN max_select INTEGER NOT NULL DEFAULT 0;")
+            migration_sql.append("""
+                UPDATE pasta_categories
+                SET min_select = CASE WHEN required=1 THEN 1 ELSE 0 END,
+                    max_select = CASE WHEN selection_mode='single' THEN 1 ELSE 0 END
+            """)
         script = (
             "BEGIN IMMEDIATE;\n"
-            + "\n".join(MIGRATIONS[version])
+            + "\n".join(migration_sql)
             + f"\nPRAGMA user_version = {version};\n"
             + "COMMIT;"
         )
