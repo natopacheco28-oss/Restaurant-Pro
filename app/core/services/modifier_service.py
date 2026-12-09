@@ -615,9 +615,15 @@ class ModifierService:
             linked = [int(r["product_id"]) for r in self.db.query(
                 "SELECT product_id FROM product_modifier_groups WHERE group_id = ?",
                 (gid,))]
-            found = {o["name"].lower() for o in self.list_options(gid)}
-            expected = {o[0].lower() for o in options}
-            untouched = (found == expected
+            current_options = self.list_options(gid)
+            actual_prices = {
+                o["name"].lower(): round(float(o.get("price_delta") or 0), 2)
+                for o in current_options
+            }
+            expected_prices = {
+                name.lower(): round(float(price), 2) for name, price in options
+            }
+            untouched = (actual_prices == expected_prices
                          and all(pid == product_id for pid in linked))
             if untouched:
                 self.delete_group(gid)
@@ -676,19 +682,27 @@ class ModifierService:
         # Migra Tamaño/Pasta de la versión anterior solo si siguen intactas.
         # Si el negocio personalizó esas secciones, no se elimina su información.
         legacy_sections = {
-            "tamaño": {"individual": 0.0, "para compartir": 60.0,
-                       "familiar": 110.0},
-            "pasta": {"fettuccine": 0.0, "espagueti": 0.0,
-                      "penne": 0.0, "fusilli": 0.0},
+            "tamaño": (
+                {"individual": 0.0, "para compartir": 60.0, "familiar": 110.0},
+                1, 1, True),
+            "pasta": (
+                {"fettuccine": 0.0, "espagueti": 0.0,
+                 "penne": 0.0, "fusilli": 0.0},
+                0, 1, False),
         }
         for old_section in self.list_sections(group_id):
-            expected = legacy_sections.get(old_section["name"].strip().casefold())
-            if expected is None:
+            legacy = legacy_sections.get(old_section["name"].strip().casefold())
+            if legacy is None:
                 continue
+            expected, min_select, max_select, required = legacy
             actual = {o["name"].strip().casefold():
-                      float(o.get("price_delta") or 0)
+                      round(float(o.get("price_delta") or 0), 2)
                       for o in old_section["options"]}
-            if actual == expected:
+            unchanged_rules = (
+                int(old_section.get("min_select") or 0) == min_select
+                and int(old_section.get("max_select") or 0) == max_select
+                and bool(old_section.get("required")) is required)
+            if actual == expected and unchanged_rules:
                 for option in old_section["options"]:
                     self.delete_option(option["id"])
                 self.delete_section(old_section["id"])
