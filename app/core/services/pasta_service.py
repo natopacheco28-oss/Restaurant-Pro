@@ -50,19 +50,30 @@ class PastaService:
             c["option_count"]=len(c["options"]); result.append(c)
         return result
 
+    @staticmethod
+    def _selection_limits(mode, required, minimum, maximum):
+        mode = PastaService._mode(mode)
+        minimum = max(1 if required else 0, int(minimum if minimum is not None else (1 if required else 0)))
+        maximum = 1 if mode == "single" else max(0, int(maximum if maximum is not None else 0))
+        if maximum > 0 and maximum < minimum:
+            raise ValidationError("El máximo de elecciones no puede ser menor que el mínimo.")
+        return minimum, maximum
+
     def create_category(self,name,selection_mode="multiple",required=False,sort=0,active=True,min_select=None,max_select=None):
+        mode = self._mode(selection_mode)
+        min_select, max_select = self._selection_limits(mode, required, min_select, max_select)
         try:
             cid=self.db.execute(
                 "INSERT INTO pasta_categories(name,selection_mode,required,sort,active,min_select,max_select) VALUES(?,?,?,?,?,?,?)",
-                (self._name(name,"categoría"),self._mode(selection_mode),int(bool(required)),int(sort),int(bool(active)),
-                 max(1 if required else 0,int(min_select if min_select is not None else (1 if required else 0))),
-                 (1 if self._mode(selection_mode)=="single" else max(0,int(max_select if max_select is not None else 0)))))
+                (self._name(name,"categoría"),mode,int(bool(required)),int(sort),int(bool(active)),min_select,max_select))
         except Exception as exc:
             if "UNIQUE" in str(exc).upper(): raise ValidationError("Ya existe esa categoría.") from exc
             raise
         self._changed(); return cid
 
     def update_category(self,cid,name,selection_mode="multiple",required=False,sort=0,active=True,min_select=None,max_select=None):
+        mode = self._mode(selection_mode)
+        min_select, max_select = self._selection_limits(mode, required, min_select, max_select)
         if not self.db.one("SELECT id FROM pasta_categories WHERE id=?",(int(cid),)):
             raise ValidationError("La categoría ya no existe.")
         try:
