@@ -41,6 +41,21 @@ def test_selection_rules_and_premium_price(pastas):
     penne=next(o["id"] for o in cats["Pasta"]["options"] if o["name"]=="Penne")
     with pytest.raises(ValidationError,match="una sola"): pastas.validate_selection(ids+[penne])
 
+
+def test_custom_minimum_and_maximum_selection(pastas):
+    pastas.ensure_defaults()
+    cid = pastas.create_category("Toppings", "multiple", False, min_select=1, max_select=2)
+    first = pastas.save_option(cid, "Queso", 5)
+    second = pastas.save_option(cid, "Aceituna", 2)
+    third = pastas.save_option(cid, "Elote", 1)
+    # La categoría no es obligatoria por bandera, pero su mínimo configurado sí aplica.
+    with pytest.raises(ValidationError, match="Toppings"):
+        pastas.validate_selection([])
+    assert len(pastas.validate_selection([first])) == 1
+    assert len(pastas.validate_selection([first, second])) == 2
+    with pytest.raises(ValidationError, match="máximo 2"):
+        pastas.validate_selection([first, second, third])
+
 def test_regular_product_does_not_use_pasta_builder(pastas,catalog):
     pastas.ensure_defaults()
     pid=catalog.add_product("Hamburguesa",80)
