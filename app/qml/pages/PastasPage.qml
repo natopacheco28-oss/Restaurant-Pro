@@ -289,20 +289,31 @@ C.Page {
                                     Layout.fillWidth: true
                                     spacing: 10
 
-                                    C.ComboBox {
+                                    // Dos botones visibles en lugar de lista desplegable
+                                    Row {
                                         id: catMode
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 130
-                                        model: ["Una selección", "Varias selecciones"]
-                                        currentIndex: catCard.modelData.selection_mode === "single" ? 0 : 1
+                                        property int currentIndex: catCard.modelData.selection_mode === "single" ? 0 : 1
+                                        spacing: 6
+                                        AppButton {
+                                            variant: catMode.currentIndex === 0 ? "primary" : "secondary"
+                                            text: "Una selección"
+                                            onClicked: catMode.currentIndex = 0
+                                        }
+                                        AppButton {
+                                            variant: catMode.currentIndex === 1 ? "primary" : "secondary"
+                                            text: "Varias selecciones"
+                                            onClicked: catMode.currentIndex = 1
+                                        }
                                     }
 
-                                    C.CheckBox {
+                                    Item { Layout.fillWidth: true }
+
+                                    Toggle {
                                         id: catRequired
                                         text: "Obligatoria"
                                         checked: catCard.modelData.required
                                     }
-                                    C.CheckBox {
+                                    Toggle {
                                         id: catActive
                                         text: "Activa"
                                         checked: catCard.modelData.active
@@ -313,24 +324,24 @@ C.Page {
                                     Layout.fillWidth: true
                                     spacing: 8
                                     Text { text: "Mínimo"; color: T.textSec; font.pixelSize: Theme.fontSmall }
-                                    C.SpinBox {
+                                    SpinBox {
                                         id: catMin
-                                        Layout.preferredWidth: 86
+                                        Layout.preferredWidth: 130
                                         from: 0; to: 99
                                         value: Number(catCard.modelData.min_select || 0)
                                     }
                                     Text { text: "Máximo (0 = sin límite)"; color: T.textSec; font.pixelSize: Theme.fontSmall }
-                                    C.SpinBox {
+                                    SpinBox {
                                         id: catMax
-                                        Layout.preferredWidth: 104
+                                        Layout.preferredWidth: 130
                                         from: 0; to: 99
                                         value: Number(catCard.modelData.max_select || 0)
                                         enabled: catMode.currentIndex !== 0
                                     }
                                     Text { text: "Orden"; color: T.textSec; font.pixelSize: Theme.fontSmall }
-                                    C.SpinBox {
+                                    SpinBox {
                                         id: catSort
-                                        Layout.preferredWidth: 82
+                                        Layout.preferredWidth: 130
                                         from: 0; to: 9999
                                         value: Number(catCard.modelData.sort || 0)
                                     }
@@ -421,9 +432,9 @@ C.Page {
                                                         border.width: 1
                                                     }
                                                 }
-                                                C.SpinBox {
+                                                SpinBox {
                                                     id: optSort
-                                                    Layout.preferredWidth: 82
+                                                    Layout.preferredWidth: 130
                                                     from: 0; to: 9999
                                                     value: Number(optionCard.modelData.sort || 0)
                                                 }
@@ -433,7 +444,7 @@ C.Page {
                                                 Layout.fillWidth: true
                                                 spacing: 8
 
-                                                C.CheckBox {
+                                                Toggle {
                                                     id: optAvailable
                                                     Layout.fillWidth: true
                                                     text: "Disponible"

@@ -163,6 +163,11 @@ def main() -> int:
     from app.core.paths import icon_asset_path  # noqa: E402
     from app.version import APP_DESCRIPTION, APP_NAME, APP_VERSION  # noqa: E402
 
+    # Tema claro fijo: sin esto los controles heredan el modo oscuro de Windows.
+    from app.ui.styles.theme import apply_light_palette
+
+    apply_light_palette(app)
+
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(f"{APP_NAME} — {APP_DESCRIPTION}")
     app.setApplicationVersion(APP_VERSION)

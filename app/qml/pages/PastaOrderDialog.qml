@@ -306,11 +306,11 @@ C.Dialog {
                                                 font.pixelSize: Theme.fontSmall
                                                 color: T.textSec
                                             }
-                                            C.SpinBox {
+                                            SpinBox {
                                                 id: optionQty
                                                 visible: categoryCard.modelData.selection_mode === "multiple" && optionRow.chosen
-                                                Layout.preferredWidth: 88
-                                                Layout.preferredHeight: 34
+                                                Layout.preferredWidth: 120
+                                                Layout.preferredHeight: 36
                                                 from: 1; to: 99
                                                 value: optionRow.chosen ? Number(dlg.selected[optionRow.modelData.id] || 1) : 1
                                                 editable: true
