@@ -37,7 +37,7 @@ class PastaService:
         sql += " ORDER BY sort, name COLLATE NOCASE, id"
         result=[]
         for row in self.db.query(sql):
-            c=dict(row); c["required"]=bool(c["required"]); c["active"]=bool(c["active"])
+            c=dict(row); c["required"]=bool(c["required"]); c["active"]=bool(c["active"]); c["min_select"]=int(c.get("min_select", 0)); c["max_select"]=int(c.get("max_select", 0))
             c["selection_mode"]=self._mode(c["selection_mode"])
             if include_options:
                 q="SELECT * FROM pasta_options WHERE category_id=?"
@@ -50,22 +50,26 @@ class PastaService:
             c["option_count"]=len(c["options"]); result.append(c)
         return result
 
-    def create_category(self,name,selection_mode="multiple",required=False,sort=0,active=True):
+    def create_category(self,name,selection_mode="multiple",required=False,sort=0,active=True,min_select=None,max_select=None):
         try:
             cid=self.db.execute(
-                "INSERT INTO pasta_categories(name,selection_mode,required,sort,active) VALUES(?,?,?,?,?)",
-                (self._name(name,"categoría"),self._mode(selection_mode),int(bool(required)),int(sort),int(bool(active))))
+                "INSERT INTO pasta_categories(name,selection_mode,required,sort,active,min_select,max_select) VALUES(?,?,?,?,?,?,?)",
+                (self._name(name,"categoría"),self._mode(selection_mode),int(bool(required)),int(sort),int(bool(active)),
+                 max(1 if required else 0,int(min_select if min_select is not None else (1 if required else 0))),
+                 max(1 if self._mode(selection_mode)=="single" else 0,int(max_select if max_select is not None else (1 if self._mode(selection_mode)=="single" else 0)))))
         except Exception as exc:
             if "UNIQUE" in str(exc).upper(): raise ValidationError("Ya existe esa categoría.") from exc
             raise
         self._changed(); return cid
 
-    def update_category(self,cid,name,selection_mode="multiple",required=False,sort=0,active=True):
+    def update_category(self,cid,name,selection_mode="multiple",required=False,sort=0,active=True,min_select=None,max_select=None):
         if not self.db.one("SELECT id FROM pasta_categories WHERE id=?",(int(cid),)):
             raise ValidationError("La categoría ya no existe.")
         try:
-            self.db.execute("UPDATE pasta_categories SET name=?,selection_mode=?,required=?,sort=?,active=? WHERE id=?",
-                (self._name(name,"categoría"),self._mode(selection_mode),int(bool(required)),int(sort),int(bool(active)),int(cid)))
+            self.db.execute("UPDATE pasta_categories SET name=?,selection_mode=?,required=?,sort=?,active=?,min_select=?,max_select=? WHERE id=?",
+                (self._name(name,"categoría"),self._mode(selection_mode),int(bool(required)),int(sort),int(bool(active)),
+                 max(1 if required else 0,int(min_select if min_select is not None else (1 if required else 0))),
+                 max(1 if self._mode(selection_mode)=="single" else 0,int(max_select if max_select is not None else (1 if self._mode(selection_mode)=="single" else 0))),int(cid)))
         except Exception as exc:
             if "UNIQUE" in str(exc).upper(): raise ValidationError("Ya existe esa categoría.") from exc
             raise
@@ -131,8 +135,13 @@ class PastaService:
         snap=[]
         for c in cats:
             opts=chosen[c["id"]]
-            if c["required"] and not opts: raise ValidationError(f"Selecciona una opción en «{c['name']}».")
-            if c["selection_mode"]=="single" and len(opts)>1:
+            minimum = int(c.get("min_select", 1 if c["required"] else 0))
+            maximum = int(c.get("max_select", 1 if c["selection_mode"] == "single" else 0))
+            if len(opts) < minimum:
+                raise ValidationError(f"Selecciona al menos {minimum} opción(es) en «{c['name']}».")
+            if maximum > 0 and len(opts) > maximum:
+                raise ValidationError(f"«{c['name']}» permite como máximo {maximum} opción(es).")
+            if c["selection_mode"] == "single" and len(opts) > 1:
                 raise ValidationError(f"«{c['name']}» permite una sola opción.")
             for o in opts:
                 snap.append({"modifier_id":o["id"],"group":c["name"],"option":o["name"],
