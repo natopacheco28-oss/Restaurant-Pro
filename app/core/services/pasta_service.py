@@ -106,8 +106,17 @@ class PastaService:
         return "pasta" in str(row["name"] or "").casefold() or str(row["category_name"] or "").strip().casefold() in ("pasta","pastas")
 
     def validate_selection(self,selected_ids):
-        if isinstance(selected_ids,dict): raw=[k for k,v in selected_ids.items() if int(v or 0)>0]
-        elif isinstance(selected_ids,(list,tuple,set)): raw=list(selected_ids)
+        quantities={}
+        if isinstance(selected_ids,dict):
+            try: quantities={int(k):int(v) for k,v in selected_ids.items() if int(v or 0)>0}
+            except (TypeError,ValueError) as exc: raise ValidationError("Cantidad de opción inválida.") from exc
+            if any(q < 1 or q > 99 for q in quantities.values()):
+                raise ValidationError("La cantidad por opción debe estar entre 1 y 99.")
+            raw=list(quantities)
+        elif isinstance(selected_ids,(list,tuple,set)):
+            raw=list(selected_ids)
+            try: quantities={int(x):1 for x in raw}
+            except (TypeError,ValueError) as exc: raise ValidationError("Selección inválida.") from exc
         else: raw=[]
         try: ids=list(dict.fromkeys(int(x) for x in raw))
         except (TypeError,ValueError) as exc: raise ValidationError("Selección inválida.") from exc
@@ -127,7 +136,7 @@ class PastaService:
                 raise ValidationError(f"«{c['name']}» permite una sola opción.")
             for o in opts:
                 snap.append({"modifier_id":o["id"],"group":c["name"],"option":o["name"],
-                             "qty":1,"price_delta":round(float(o["price"] or 0),2)})
+                             "qty":quantities.get(int(o["id"]),1),"price_delta":round(float(o["price"] or 0),2)})
         return snap
 
     @staticmethod
