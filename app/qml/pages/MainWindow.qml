@@ -489,6 +489,12 @@ C.ApplicationWindow {
     Shortcut { sequence: "Ctrl+8"; onActivated: window.navigate("reportes") }
     Shortcut { sequence: "Ctrl+9"; onActivated: window.navigate("configuracion") }
 
+    Connections {
+        target: window.pageItem("pos")
+        ignoreUnknownSignals: true
+        function onEditPastaOptionsRequested() { window.navigate("pastas") }
+    }
+
     // Tras desbloquear con la clave maestra (Ctrl+P) se abre el menú oculto
     Connections {
         target: window
