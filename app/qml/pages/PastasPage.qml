@@ -139,8 +139,8 @@ C.Page {
     }
     C.Dialog{id:deleteCategoryDialog;modal:true;title:"Eliminar categoría";standardButtons:C.Dialog.Yes|C.Dialog.No
         onAccepted:page.report(Pastas.delete_category(page.pendingDeleteCategory))
-        contentItem:Text{text:"Se eliminarán sus opciones. Las ventas anteriores conservarán su descripción.";color:T.text;wrapMode:Text.WordWrap;padding:16}}
+        contentItem:C.Label{text:"Se eliminarán sus opciones. Las ventas anteriores conservarán su descripción.";color:T.text;wrapMode:Text.WordWrap;padding:16}}
     C.Dialog{id:deleteOptionDialog;modal:true;title:"Eliminar opción";standardButtons:C.Dialog.Yes|C.Dialog.No
         onAccepted:page.report(Pastas.delete_option(page.pendingDeleteOption))
-        contentItem:Text{text:"La opción ya no aparecerá en nuevas pastas. Las ventas anteriores no cambian.";color:T.text;wrapMode:Text.WordWrap;padding:16}}
+        contentItem:C.Label{text:"La opción ya no aparecerá en nuevas pastas. Las ventas anteriores no cambian.";color:T.text;wrapMode:Text.WordWrap;padding:16}}
 }
