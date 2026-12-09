@@ -403,6 +403,37 @@ CREATE INDEX IF NOT EXISTS idx_msections_group ON modifier_sections(group_id, so
 CREATE INDEX IF NOT EXISTS idx_mso_section ON modifier_section_options(section_id);
 """
 
+# --- v13: catálogo independiente para el configurador de pastas ----------
+# Las tablas v11/v12 se conservan para historial y respaldos.
+SCHEMA_V13 = """
+CREATE TABLE IF NOT EXISTS pasta_categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    selection_mode TEXT NOT NULL DEFAULT 'multiple'
+        CHECK (selection_mode IN ('single', 'multiple')),
+    required INTEGER NOT NULL DEFAULT 0,
+    sort INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+CREATE TABLE IF NOT EXISTS pasta_options (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category_id INTEGER NOT NULL REFERENCES pasta_categories(id) ON DELETE CASCADE,
+    name TEXT NOT NULL COLLATE NOCASE,
+    price REAL NOT NULL DEFAULT 0 CHECK (price >= 0),
+    available INTEGER NOT NULL DEFAULT 1,
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+    UNIQUE (category_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_pasta_options_category
+    ON pasta_options(category_id, sort, id);
+CREATE TABLE IF NOT EXISTS pasta_config_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
+);
+"""
+
 MIGRATIONS: dict[int, list[str]] = {
     1: [SCHEMA_V1],
     2: [SCHEMA_V2],
@@ -416,6 +447,7 @@ MIGRATIONS: dict[int, list[str]] = {
     10: [SCHEMA_V10],
     11: [SCHEMA_V11],
     12: [SCHEMA_V12],
+    13: [SCHEMA_V13],
 }
 
 

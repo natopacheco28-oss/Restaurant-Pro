@@ -43,7 +43,7 @@ from app.core.services.comanda_service import ComandaService
 from app.core.services.catalog_service import CatalogService
 from app.core.services.customer_service import CustomerService
 from app.core.services.inventory_service import InventoryService
-from app.core.services.modifier_service import ModifierService
+from app.core.services.pasta_service import PastaService
 from app.core.services.sales_service import SalesService
 from app.core.services.waiter_service import WaiterService
 from app.core.services.shopping_service import ShoppingService
@@ -145,7 +145,7 @@ def build_context() -> None:
     comandas = ComandaService(db, bus)
 
     catalog = CatalogService(db, bus)
-    modifiers = ModifierService(db, bus)
+    pastas = PastaService(db, bus)
     customers = CustomerService(db, bus, settings)
     waiters = WaiterService(db, bus)
     sales = SalesService(db, bus, settings, customers=customers)
@@ -178,7 +178,7 @@ def build_context() -> None:
         comandas=comandas,
         customers=customers,
         waiters=waiters,
-        modifiers=modifiers,
+        pastas=pastas,
     )
     ctx.licensing = licensing
     ctx.comanda_server = comanda_server
@@ -186,14 +186,13 @@ def build_context() -> None:
     from app.core.services.business_service import BusinessService
 
     ctx.business = BusinessService(db, bus)
-    # Modificadores de ejemplo (solo si no hay ninguno): el usuario puede
-    # editarlos o borrarlos y crear los propios.
+    # Inicializa el configurador de pastas y migra los datos anteriores
+    # sin borrar la configuración ni el historial de ventas.
     try:
-        result = ctx.modifiers.seed_defaults()
-        if result.get("created"):
-            log.info("Modificadores de ejemplo creados: %s", result)
+        result = ctx.pastas.ensure_defaults()
+        log.info("Catálogo de pastas listo: %s", result)
     except Exception as exc:  # noqa: BLE001 — nunca impide el arranque
-        log.warning("No se pudieron crear los modificadores de ejemplo: %s", exc)
+        log.warning("No se pudo preparar el catálogo de pastas: %s", exc)
     if comanda_server.enabled:
         comanda_server.start()
 

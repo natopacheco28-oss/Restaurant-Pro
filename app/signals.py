@@ -14,7 +14,8 @@ class SignalBus(QObject):
 
     categoriesChanged = Signal()      # catálogo: categorías
     productsChanged = Signal()        # catálogo: productos / recetas
-    modifiersChanged = Signal()       # catálogo: grupos y opciones de modificadores
+    modifiersChanged = Signal()       # legado: compatibilidad anterior
+    pastaChanged = Signal()           # catálogo: categorías y opciones de pastas
     ingredientsChanged = Signal()     # inventario: insumos
     movementsChanged = Signal()       # inventario: movimientos (kardex)
     lotsChanged = Signal()            # inventario: lotes y caducidades

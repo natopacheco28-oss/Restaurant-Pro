@@ -1,0 +1,184 @@
+"""Servicio del catálogo independiente de pastas."""
+from __future__ import annotations
+from typing import Any
+from app.core.services.validators import ValidationError
+
+DEFAULTS = [
+ ("Pasta","single",True,[("Espagueti",0),("Fettuccine",0),("Penne",0),("Fusilli",0)]),
+ ("Sabor","single",True,[("Boloñesa",0),("Alfredo",0),("Carbonara",0),("Pesto",0),("Alfredo con champiñones",0),("Alfredo de ajo",0)]),
+ ("Aderezos","multiple",False,[("BBQ",0),("Ranch",0),("César",0),("Parmesano",0),("Extra queso",0),("Ajo tostado",0),("Aceite de oliva",0)]),
+ ("Proteínas","multiple",False,[("Pollo",0),("Camarón",25),("Tocino",0),("Salchicha italiana",0),("Champiñones",0)]),
+ ("Vegetales","multiple",False,[("Brócoli",0),("Pimiento morrón",0),("Espinaca",0),("Cebolla caramelizada",0),("Champiñón",0),("Jitomate cherry",0)])
+]
+
+class PastaService:
+    def __init__(self, db: Any, bus: Any):
+        self.db, self.bus = db, bus
+
+    def _changed(self):
+        if self.bus is not None: self.bus.pastaChanged.emit()
+
+    @staticmethod
+    def _name(value, label):
+        name = str(value or "").strip()
+        if not name: raise ValidationError(f"El nombre de {label} es obligatorio.")
+        if len(name) > 80: raise ValidationError("El nombre no puede superar 80 caracteres.")
+        return name
+
+    @staticmethod
+    def _mode(value):
+        mode = str(value or "multiple").lower()
+        if mode not in ("single","multiple"):
+            raise ValidationError("Tipo de selección inválido.")
+        return mode
+
+    def list_categories(self, active_only=False, include_options=True, available_only=False):
+        sql = "SELECT * FROM pasta_categories" + (" WHERE active=1" if active_only else "")
+        sql += " ORDER BY sort, name COLLATE NOCASE, id"
+        result=[]
+        for row in self.db.query(sql):
+            c=dict(row); c["required"]=bool(c["required"]); c["active"]=bool(c["active"])
+            c["selection_mode"]=self._mode(c["selection_mode"])
+            if include_options:
+                q="SELECT * FROM pasta_options WHERE category_id=?"
+                if available_only: q+=" AND available=1"
+                q+=" ORDER BY sort, name COLLATE NOCASE, id"
+                c["options"]=[{**o,"available":bool(o["available"]),
+                               "price":round(float(o["price"] or 0),2)}
+                              for o in self.db.query(q,(c["id"],))]
+            else: c["options"]=[]
+            c["option_count"]=len(c["options"]); result.append(c)
+        return result
+
+    def create_category(self,name,selection_mode="multiple",required=False,sort=0,active=True):
+        try:
+            cid=self.db.execute(
+                "INSERT INTO pasta_categories(name,selection_mode,required,sort,active) VALUES(?,?,?,?,?)",
+                (self._name(name,"categoría"),self._mode(selection_mode),int(bool(required)),int(sort),int(bool(active))))
+        except Exception as exc:
+            if "UNIQUE" in str(exc).upper(): raise ValidationError("Ya existe esa categoría.") from exc
+            raise
+        self._changed(); return cid
+
+    def update_category(self,cid,name,selection_mode="multiple",required=False,sort=0,active=True):
+        if not self.db.one("SELECT id FROM pasta_categories WHERE id=?",(int(cid),)):
+            raise ValidationError("La categoría ya no existe.")
+        try:
+            self.db.execute("UPDATE pasta_categories SET name=?,selection_mode=?,required=?,sort=?,active=? WHERE id=?",
+                (self._name(name,"categoría"),self._mode(selection_mode),int(bool(required)),int(sort),int(bool(active)),int(cid)))
+        except Exception as exc:
+            if "UNIQUE" in str(exc).upper(): raise ValidationError("Ya existe esa categoría.") from exc
+            raise
+        self._changed()
+
+    def delete_category(self,cid):
+        self.db.execute("DELETE FROM pasta_categories WHERE id=?",(int(cid),)); self._changed()
+
+    def save_option(self,cid,name,price=0,option_id=None,available=True,sort=0):
+        cid=int(cid)
+        if not self.db.one("SELECT id FROM pasta_categories WHERE id=?",(cid,)):
+            raise ValidationError("Selecciona una categoría válida.")
+        name=self._name(name,"opción")
+        try: price=round(float(price),2)
+        except (TypeError,ValueError) as exc: raise ValidationError("Precio inválido.") from exc
+        if price<0: raise ValidationError("El precio no puede ser negativo.")
+        try:
+            if option_id:
+                if not self.db.one("SELECT id FROM pasta_options WHERE id=? AND category_id=?",(int(option_id),cid)):
+                    raise ValidationError("La opción ya no existe.")
+                self.db.execute("UPDATE pasta_options SET name=?,price=?,available=?,sort=? WHERE id=? AND category_id=?",
+                    (name,price,int(bool(available)),int(sort),int(option_id),cid)); oid=int(option_id)
+            else:
+                oid=self.db.execute("INSERT INTO pasta_options(category_id,name,price,available,sort) VALUES(?,?,?,?,?)",
+                    (cid,name,price,int(bool(available)),int(sort)))
+        except Exception as exc:
+            if "UNIQUE" in str(exc).upper(): raise ValidationError("Ya existe esa opción en la categoría.") from exc
+            raise
+        self._changed(); return oid
+
+    def delete_option(self,oid):
+        self.db.execute("DELETE FROM pasta_options WHERE id=?",(int(oid),)); self._changed()
+
+    def is_pasta_product(self,pid):
+        row=self.db.one("""SELECT p.name,c.name AS category_name FROM products p
+                           LEFT JOIN categories c ON c.id=p.category_id WHERE p.id=?""",(int(pid),))
+        if not row:return False
+        return "pasta" in str(row["name"] or "").casefold() or str(row["category_name"] or "").strip().casefold() in ("pasta","pastas")
+
+    def validate_selection(self,selected_ids):
+        if isinstance(selected_ids,dict): raw=[k for k,v in selected_ids.items() if int(v or 0)>0]
+        elif isinstance(selected_ids,(list,tuple,set)): raw=list(selected_ids)
+        else: raw=[]
+        try: ids=list(dict.fromkeys(int(x) for x in raw))
+        except (TypeError,ValueError) as exc: raise ValidationError("Selección inválida.") from exc
+        cats=self.list_categories(active_only=True,include_options=True,available_only=True)
+        lookup={}; chosen={}
+        for c in cats:
+            chosen[c["id"]]=[]
+            for o in c["options"]: lookup[o["id"]]=(c,o)
+        for oid in ids:
+            if oid not in lookup: raise ValidationError("Una opción ya no está disponible. Actualiza la selección.")
+            c,o=lookup[oid]; chosen[c["id"]].append(o)
+        snap=[]
+        for c in cats:
+            opts=chosen[c["id"]]
+            if c["required"] and not opts: raise ValidationError(f"Selecciona una opción en «{c['name']}».")
+            if c["selection_mode"]=="single" and len(opts)>1:
+                raise ValidationError(f"«{c['name']}» permite una sola opción.")
+            for o in opts:
+                snap.append({"modifier_id":o["id"],"group":c["name"],"option":o["name"],
+                             "qty":1,"price_delta":round(float(o["price"] or 0),2)})
+        return snap
+
+    @staticmethod
+    def selection_total(snapshot):
+        return round(sum(float(x.get("price_delta") or 0)*int(x.get("qty") or 1) for x in (snapshot or [])),2)
+
+    def _legacy_options(self):
+        aliases={"pasta":"Pasta","salsa":"Sabor","sabor":"Sabor","aderezo":"Aderezos",
+                 "aderezo / extra":"Aderezos","aderezo (aparte)":"Aderezos",
+                 "proteina":"Proteínas","proteína":"Proteínas","vegetales":"Vegetales"}
+        product=self.db.one("SELECT id FROM products WHERE name='Arma tu pasta' COLLATE NOCASE")
+        if not product:return {}
+        rows=self.db.query("""SELECT s.name category_name,o.name,o.price_delta,o.available,o.sort
+            FROM modifier_sections s JOIN modifier_groups g ON g.id=s.group_id
+            JOIN modifier_section_options so ON so.section_id=s.id
+            JOIN modifiers o ON o.id=so.modifier_id
+            WHERE g.name='Arma tu pasta' COLLATE NOCASE ORDER BY s.sort,o.sort,o.id""")
+        migrated={}
+        for r in rows:
+            label=aliases.get(str(r["category_name"]).strip().casefold())
+            if label:migrated.setdefault(label,[]).append((r["name"],float(r["price_delta"] or 0),bool(r["available"]),int(r["sort"] or 0)))
+        if not migrated:
+            rows=self.db.query("""SELECT g.name category_name,o.name,o.price_delta,o.available,o.sort
+                FROM product_modifier_groups pmg JOIN modifier_groups g ON g.id=pmg.group_id
+                JOIN modifiers o ON o.group_id=g.id WHERE pmg.product_id=?
+                ORDER BY pmg.sort,o.sort,o.id""",(int(product["id"]),))
+            for r in rows:
+                label=aliases.get(str(r["category_name"]).strip().casefold())
+                if label:migrated.setdefault(label,[]).append((r["name"],float(r["price_delta"] or 0),bool(r["available"]),int(r["sort"] or 0)))
+        return migrated
+
+    def ensure_defaults(self):
+        cat=self.db.one("SELECT id FROM categories WHERE name='Pastas' COLLATE NOCASE")
+        catid=int(cat["id"]) if cat else int(self.db.execute("INSERT INTO categories(name,sort) VALUES('Pastas',50)"))
+        product=self.db.one("SELECT id FROM products WHERE name='Arma tu pasta' COLLATE NOCASE")
+        pid=int(product["id"]) if product else int(self.db.execute(
+            "INSERT INTO products(name,price,category_id,available) VALUES('Arma tu pasta',95,?,1)",(catid,)))
+        state=self.db.one("SELECT value FROM pasta_config_state WHERE key='initialized'")
+        if state:return {"product_id":pid,"initialized":False}
+        count=self.db.one("SELECT COUNT(*) n FROM pasta_categories")
+        migrated=self._legacy_options() if int(count["n"] or 0)==0 else {}
+        made_c=made_o=0
+        for i,(name,mode,required,defaults) in enumerate(DEFAULTS):
+            row=self.db.one("SELECT id FROM pasta_categories WHERE name=? COLLATE NOCASE",(name,))
+            cid=int(row["id"]) if row else self.create_category(name,mode,required,i*10,True)
+            if not row:made_c+=1
+            n=self.db.one("SELECT COUNT(*) n FROM pasta_options WHERE category_id=?",(cid,))
+            opts=migrated.get(name,[(x,p,True,j*10) for j,(x,p) in enumerate(defaults)])
+            if int(n["n"] or 0)==0:
+                for x,p,avail,sort in opts:
+                    self.save_option(cid,x,p,available=avail,sort=sort); made_o+=1
+        self.db.execute("INSERT OR REPLACE INTO pasta_config_state(key,value) VALUES('initialized','1')")
+        return {"product_id":pid,"categories_created":made_c,"options_created":made_o,
+                "legacy_options_migrated":sum(len(v) for v in migrated.values())}

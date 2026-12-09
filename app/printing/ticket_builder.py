@@ -153,7 +153,7 @@ def build_ticket_text(
         amount = money(float(item.get("unit_price", 0)) * float(item.get("quantity", 0)),
                        currency)
         lines.append(_split_lr(f"{qty} x {name}", amount, width))
-        # Modificadores («Arma tu pasta»): una sub-línea por opción
+        # Selección de pasta: una sub-línea por categoría y opción
         for mod in _parse_modifiers(item.get("modifiers_json")):
             group = str(mod.get("group") or "").strip()
             option = str(mod.get("option") or "").strip()

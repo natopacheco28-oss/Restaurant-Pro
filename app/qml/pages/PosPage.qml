@@ -58,11 +58,11 @@ C.Page {
         return v === "tarjeta" ? "credit-card" : v === "transferencia" ? "landmark" : "banknote"
     }
 
-    // Productos con modificadores («Arma tu pasta») abren el selector;
-    // el resto se agregan directo al ticket.
+    // Los productos de la categoría Pastas abren su configurador propio.
+    // Los productos normales conservan su agregado directo al carrito.
     function handleAdd(p) {
-        if (Pos.product_has_modifiers(p.id))
-            buildPastaDialog.openFor(p.id)
+        if (Pos.product_is_pasta(p.id))
+            pastaOrderDialog.openFor(p.id)
         else
             Pos.add_to_cart(p.id)
     }
@@ -725,7 +725,7 @@ C.Page {
         }
     }
 
-    BuildPastaDialog { id: buildPastaDialog }
+    PastaOrderDialog { id: pastaOrderDialog }
     ChargeDialog { id: chargeDialog }
     ComandaDialog { id: comandaDialog }
     CashDialog { id: cashDialog }
