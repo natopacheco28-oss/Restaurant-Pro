@@ -110,7 +110,9 @@ C.Page {
                                             C.TextField{id:optName;Layout.fillWidth:true;text:modelData.name;color:T.text
                                                 background:Rectangle{radius:7;color:T.fieldBg;border.color:T.border;border.width:1}}
                                             C.TextField{id:optPrice;Layout.preferredWidth:95;text:Number(modelData.price).toFixed(2)
-                                                validator:DoubleValidator{bottom:0;decimals:2};inputMethodHints:Qt.ImhFormattedNumbersOnly;color:T.text
+                                                validator: DoubleValidator { bottom: 0; decimals: 2 }
+                                                inputMethodHints: Qt.ImhFormattedNumbersOnly
+                                                color: T.text
                                                 background:Rectangle{radius:7;color:T.fieldBg;border.color:T.border;border.width:1}}
                                             C.CheckBox{id:optAvailable;text:"Disponible";checked:modelData.available}
                                             AppButton{variant:"secondary";iconName:"save";text:"Guardar"
@@ -125,7 +127,9 @@ C.Page {
                                         background:Rectangle{radius:7;color:T.fieldBg;border.color:T.border;border.width:1}
                                         onAccepted:page.addOption(catCard.modelData.id,text,newOptPrice.text,catCard.modelData.options.length*10)}
                                     C.TextField{id:newOptPrice;Layout.preferredWidth:95;text:"0";placeholderText:"Precio extra"
-                                        validator:DoubleValidator{bottom:0;decimals:2};inputMethodHints:Qt.ImhFormattedNumbersOnly;color:T.text
+                                        validator: DoubleValidator { bottom: 0; decimals: 2 }
+                                                inputMethodHints: Qt.ImhFormattedNumbersOnly
+                                                color: T.text
                                         background:Rectangle{radius:7;color:T.fieldBg;border.color:T.border;border.width:1}}
                                     AppButton{variant:"primary";iconName:"plus";text:"Agregar opción"
                                         onClicked:page.addOption(catCard.modelData.id,newOptName.text,newOptPrice.text,catCard.modelData.options.length*10)}
