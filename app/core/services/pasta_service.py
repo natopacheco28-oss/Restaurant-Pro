@@ -56,7 +56,7 @@ class PastaService:
                 "INSERT INTO pasta_categories(name,selection_mode,required,sort,active,min_select,max_select) VALUES(?,?,?,?,?,?,?)",
                 (self._name(name,"categoría"),self._mode(selection_mode),int(bool(required)),int(sort),int(bool(active)),
                  max(1 if required else 0,int(min_select if min_select is not None else (1 if required else 0))),
-                 max(1 if self._mode(selection_mode)=="single" else 0,int(max_select if max_select is not None else (1 if self._mode(selection_mode)=="single" else 0)))))
+                 (1 if self._mode(selection_mode)=="single" else max(0,int(max_select if max_select is not None else 0)))))
         except Exception as exc:
             if "UNIQUE" in str(exc).upper(): raise ValidationError("Ya existe esa categoría.") from exc
             raise
