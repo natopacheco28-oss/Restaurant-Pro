@@ -322,10 +322,14 @@ class TestUnits:
         modifiers.seed_example()
         group = [g for g in modifiers.list_groups()
                  if g["name"] == "Arma tu pasta"][0]
+        assert [s["name"] for s in group["sections"]] == [
+            "Salsa", "Proteína", "Vegetales", "Aderezo (Aparte)"]
         for section in group["sections"]:
-            if section["name"] == "Tamaño":
-                continue
-            assert all(o["price_delta"] == 0 for o in section["options"])
+            for option in section["options"]:
+                if option["name"] == "Camarón":
+                    assert option["price_delta"] == 25.0
+                else:
+                    assert option["price_delta"] == 0.0
 
     def test_seed_resets_old_demo_prices(self, modifiers):
         modifiers.seed_example()
@@ -333,14 +337,48 @@ class TestUnits:
                  if g["name"] == "Arma tu pasta"][0]
         camaron = [o for s in group["sections"] for o in s["options"]
                    if o["name"] == "Camarón"][0]
-        modifiers.save_option(group["id"], "Camarón", 25.0,
+        modifiers.save_option(group["id"], "Camarón", 32.0,
                               option_id=camaron["id"])
         modifiers.seed_example()
         group = [g for g in modifiers.list_groups()
                  if g["name"] == "Arma tu pasta"][0]
         camaron = [o for s in group["sections"] for o in s["options"]
                    if o["name"] == "Camarón"][0]
-        assert camaron["price_delta"] == 0.0
+        assert camaron["price_delta"] == 32.0
+
+
+class TestPastaPricing:
+    def test_four_included_options_and_premium_are_priced_independently(
+            self, modifiers, catalog):
+        modifiers.seed_example()
+        product = [p for p in catalog.list_products()
+                   if p["name"] == "Arma tu pasta"][0]
+        groups = modifiers.groups_for_product(product["id"])
+        by_section = {
+            section["name"]: {o["name"]: o["id"] for o in section["options"]}
+            for group in groups for section in group["sections"]
+        }
+        selected = [
+            by_section["Salsa"]["Pesto"],
+            by_section["Proteína"]["Camarón"],
+            by_section["Vegetales"]["Brócoli"],
+            by_section["Vegetales"]["Espinaca"],
+            by_section["Vegetales"]["Pimiento morrón"],
+            by_section["Aderezo (Aparte)"]["Parmesano"],
+        ]
+        snapshot = modifiers.validate_selection(groups, selected)
+        assert modifiers.selection_total(snapshot) == 25.0
+        assert float(product["price"]) + modifiers.selection_total(snapshot) == 120.0
+
+    def test_normal_products_keep_historical_modifier_pricing(
+            self, modifiers, catalog):
+        product_id = catalog.add_product("Ensalada", 70)
+        group_id, [extra] = _group(
+            modifiers, "Extras de ensalada", [("Aguacate", 20.0)], 0, 0, False)
+        modifiers.set_product_groups(product_id, [group_id])
+        groups = modifiers.groups_for_product(product_id)
+        snapshot = modifiers.validate_selection(groups, [extra])
+        assert modifiers.selection_total(snapshot) == 20.0
 
 
 class TestSeedExample:
@@ -355,8 +393,7 @@ class TestSeedExample:
         assert [g["name"] for g in groups] == ["Arma tu pasta"]
         group = groups[0]
         assert [s["name"] for s in group["sections"]] == [
-            "Tamaño", "Pasta", "Salsa", "Proteína", "Vegetales",
-            "Aderezo / extra"]
+            "Salsa", "Proteína", "Vegetales", "Aderezo (Aparte)"]
         assert all(o["section_id"] != 0 for o in group["options"])
         assert group["sections"][0]["required"] is True
         assert group["sections"][0]["max_select"] == 1

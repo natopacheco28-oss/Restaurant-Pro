@@ -488,10 +488,35 @@ class ModifierService:
                     })
         return snapshot
 
-    @staticmethod
-    def selection_total(snapshot: list[dict]) -> float:
-        return round(sum(float(s.get("price_delta") or 0) * int(s.get("qty") or 1)
-                         for s in snapshot), 2)
+    def selection_total(self, snapshot: list[dict]) -> float:
+        """Calcula extras sin alterar el precio de productos normales.
+
+        En «Arma tu pasta», las opciones normales están incluidas en el precio
+        base; las opciones premium (price_delta > 0) se cobran siempre,
+        independientemente de cuántas opciones normales se hayan elegido.
+        Los demás grupos conservan el cálculo histórico por unidad.
+        """
+        group_names: dict[int, str] = {}
+        total = 0.0
+        for item in snapshot or []:
+            try:
+                group_id = int(item.get("group_id") or 0)
+                qty = int(item.get("qty") or 1)
+                delta = float(item.get("price_delta") or 0)
+            except (TypeError, ValueError):
+                continue
+            if group_id not in group_names:
+                row = self.db.one(
+                    "SELECT name FROM modifier_groups WHERE id = ?",
+                    (group_id,))
+                group_names[group_id] = (
+                    str(row["name"]).strip().casefold() if row else "")
+            if group_names[group_id] == "arma tu pasta":
+                if delta > 0:
+                    total += delta * qty
+            else:
+                total += delta * qty
+        return round(total, 2)
 
     @staticmethod
     def selection_text(snapshot: list[dict]) -> str:
@@ -519,7 +544,7 @@ class ModifierService:
     # insumos ahora se eligen por unidades y no cambian el precio.
     _LEGACY_INGREDIENT_PRICES = {
         "alfredo con champiñones": 15.0, "alfredo de ajo": 10.0,
-        "camarón": 25.0, "salchicha italiana": 15.0,
+        "salchicha italiana": 15.0,
         "parmesano": 10.0, "extra queso": 15.0,
         "ajo tostado": 8.0, "aceite de oliva": 5.0,
     }
@@ -532,24 +557,27 @@ class ModifierService:
         grupo único. Los grupos con cambios propios se dejan intactos.
         """
         spec = [
-            ("Tamaño", 1, 1, True, 10,
-             [("Individual", 0.0), ("Para compartir", 60.0), ("Familiar", 110.0)]),
-            ("Pasta", 0, 1, False, 20,
-             [("Fettuccine", 0.0), ("Espagueti", 0.0), ("Penne", 0.0),
-              ("Fusilli", 0.0)]),
-            ("Salsa", 1, 1, True, 30,
+            ("Salsa", 1, 1, True, 10,
              [("Alfredo", 0.0), ("Pesto", 0.0), ("Boloñesa", 0.0),
               ("Alfredo con champiñones", 0.0), ("Alfredo de ajo", 0.0)]),
-            ("Proteína", 1, 1, True, 40,
-             [("Pollo", 0.0), ("Camarón", 0.0), ("Champiñones", 0.0),
+            ("Proteína", 1, 1, True, 20,
+             [("Pollo", 0.0), ("Camarón", 25.0), ("Champiñones", 0.0),
               ("Salchicha italiana", 0.0), ("Sin proteína", 0.0)]),
-            ("Vegetales", 0, 3, False, 50,
+            ("Vegetales", 0, 0, False, 30,
              [("Brócoli", 0.0), ("Pimiento morrón", 0.0), ("Espinaca", 0.0),
               ("Cebolla caramelizada", 0.0), ("Champiñón", 0.0),
               ("Jitomate cherry", 0.0)]),
-            ("Aderezo / extra", 0, 0, False, 60,
+            ("Aderezo (Aparte)", 0, 0, False, 40,
              [("Parmesano", 0.0), ("Extra queso", 0.0), ("Ajo tostado", 0.0),
               ("Pimienta", 0.0), ("Aceite de oliva", 0.0)]),
+        ]
+        # Grupos sueltos de la configuración anterior: se reconocen solo
+        # para retirar duplicados de ejemplo que no hayan sido modificados.
+        legacy_standalone = [
+            ("Tamaño", [("Individual", 0.0), ("Para compartir", 60.0),
+                        ("Familiar", 110.0)]),
+            ("Pasta", [("Fettuccine", 0.0), ("Espagueti", 0.0),
+                       ("Penne", 0.0), ("Fusilli", 0.0)]),
         ]
 
         # Producto «Arma tu pasta» en la categoría «Pastas»
@@ -574,7 +602,10 @@ class ModifierService:
         # ¿Quedan los 6 grupos sueltos de la versión anterior sin editar?
         # (mismos nombres y mismas opciones semilla) → se fusionan al grupo único
         legacy_removed = 0
-        for name, _min, _max, _req, _sort, options in spec:
+        legacy_cleanup = [
+            (name, options) for name, _min, _max, _req, _sort, options in spec
+        ] + legacy_standalone
+        for name, options in legacy_cleanup:
             row = self.db.one(
                 "SELECT id FROM modifier_groups WHERE name = ? COLLATE NOCASE",
                 (name,))
@@ -621,9 +652,16 @@ class ModifierService:
                     opt = existing[key]
                     # Insumo de ejemplo con el precio viejo: se pasa a 0
                     # (los insumos se eligen por UNIDADES, no por precio).
+                    current_price = float(opt.get("price_delta") or 0)
                     legacy_price = self._LEGACY_INGREDIENT_PRICES.get(key)
-                    if (price == 0 and legacy_price is not None
-                            and float(opt.get("price_delta") or 0) == legacy_price):
+                    if key == "camarón" and price > 0 and current_price == 0:
+                        # Actualiza instalaciones existentes al precio premium
+                        # sin sobrescribir un precio que el negocio ya editó.
+                        self.save_option(group_id, opt["name"], price, sort=sort,
+                                         option_id=opt["id"],
+                                         available=bool(opt.get("available", True)))
+                    elif (price == 0 and legacy_price is not None
+                          and current_price == legacy_price):
                         self.save_option(group_id, opt["name"], 0.0, sort=sort,
                                          option_id=opt["id"],
                                          available=bool(opt.get("available", True)))
@@ -634,6 +672,26 @@ class ModifierService:
                                           sort=sort, section_id=section_id)
                 existing[key] = {"id": new_id}
                 options_created += 1
+
+        # Migra Tamaño/Pasta de la versión anterior solo si siguen intactas.
+        # Si el negocio personalizó esas secciones, no se elimina su información.
+        legacy_sections = {
+            "tamaño": {"individual": 0.0, "para compartir": 60.0,
+                       "familiar": 110.0},
+            "pasta": {"fettuccine": 0.0, "espagueti": 0.0,
+                      "penne": 0.0, "fusilli": 0.0},
+        }
+        for old_section in self.list_sections(group_id):
+            expected = legacy_sections.get(old_section["name"].strip().casefold())
+            if expected is None:
+                continue
+            actual = {o["name"].strip().casefold():
+                      float(o.get("price_delta") or 0)
+                      for o in old_section["options"]}
+            if actual == expected:
+                for option in old_section["options"]:
+                    self.delete_option(option["id"])
+                self.delete_section(old_section["id"])
 
         self.set_product_groups(product_id, [group_id])
         self.bus.productsChanged.emit()

@@ -30,6 +30,8 @@ DialogWindow {
     property var groupsModel: []
     property var selected: ({})          // modifier_id -> unidades
     property int selVersion: 0           // fuerza recálculo de bindings
+    readonly property bool isBuildPasta:
+        String(productData.name || "").trim().toLowerCase() === "arma tu pasta"
 
     // Unidades elegidas de una opción (0 = no elegida).
     function qtyOf(optId) {
@@ -47,6 +49,25 @@ DialogWindow {
         return total
     }
 
+    readonly property int includedUnits: {
+        void selVersion
+        if (!isBuildPasta) return 0
+        var count = 0
+        for (var gi = 0; gi < groupsModel.length; gi++) {
+            var sections = groupsModel[gi].sections || []
+            for (var si = 0; si < sections.length; si++) {
+                var opts = sections[si].options || []
+                for (var i = 0; i < opts.length; i++) {
+                    var qty = Number(selected[opts[i].id] || 0)
+                    if (qty > 0 && Number(opts[i].price_delta || 0) <= 0)
+                        count += qty
+                }
+            }
+        }
+        return count
+    }
+    readonly property int additionalUnits: Math.max(0, includedUnits - 4)
+
     readonly property real extras: {
         void selVersion
         var total = 0
@@ -56,8 +77,9 @@ DialogWindow {
                 var opts = sections[si].options || []
                 for (var i = 0; i < opts.length; i++) {
                     var qty = Number(selected[opts[i].id] || 0)
-                    if (qty > 0)
-                        total += qty * Number(opts[i].price_delta || 0)
+                    var delta = Number(opts[i].price_delta || 0)
+                    if (qty > 0 && (!isBuildPasta || delta > 0))
+                        total += qty * delta
                 }
             }
         }
@@ -95,6 +117,7 @@ DialogWindow {
                     sel[opts[0].id] = 1
             }
         }
+        if (isBuildPasta) sel = ({})
         selected = sel
         selVersion++
     }
@@ -219,11 +242,30 @@ DialogWindow {
 
         Text {
             Layout.fillWidth: true
-            text: "Elige las unidades de cada insumo: toca el insumo o usa los botones − y +. "
-                  + "Al abrir viene 1 de cada uno."
+            text: dialog.isBuildPasta
+                  ? "Arma tu combinación. Incluye 4 opciones; las adicionales no tienen costo. Las opciones premium se cobran aparte."
+                  : "Elige las unidades de cada opción: toca el nombre o usa los botones − y +. Al abrir se selecciona la primera opción de cada sección limitada."
             font.pixelSize: Theme.fontSmall
             color: T.textSec
             wrapMode: Text.WordWrap
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.isBuildPasta
+            spacing: 8
+            StatusBadge {
+                kind: "neutral"
+                text: "Incluidas: " + Math.min(dialog.includedUnits, 4) + " / 4"
+            }
+            Text {
+                Layout.fillWidth: true
+                text: dialog.additionalUnits > 0
+                      ? dialog.additionalUnits + " adicional(es) sin costo"
+                      : "Las opciones adicionales también son gratis"
+                font.pixelSize: Theme.fontSmall
+                color: T.textSec
+            }
         }
 
         // ── secciones de opciones ──
