@@ -17,6 +17,8 @@ C.Page {
     padding: Theme.pageMargin
     background: null
 
+    signal editPastaOptionsRequested()
+
     property string pageSearch: ""
     onPageSearchChanged: searchInput.text = pageSearch
 
@@ -725,7 +727,11 @@ C.Page {
         }
     }
 
-    PastaOrderDialog { id: pastaOrderDialog }
+    PastaOrderDialog {
+        id: pastaOrderDialog
+        onChargePastaRequested: page.openCharge()
+        onEditOptionsRequested: page.editPastaOptionsRequested()
+    }
     ChargeDialog { id: chargeDialog }
     ComandaDialog { id: comandaDialog }
     CashDialog { id: cashDialog }
