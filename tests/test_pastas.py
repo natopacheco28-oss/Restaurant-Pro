@@ -16,9 +16,9 @@ def sales(db,bus,settings): return SalesService(db,bus,settings)
 def test_defaults_and_seed_idempotency(pastas):
     first=pastas.ensure_defaults(); second=pastas.ensure_defaults()
     cats=pastas.list_categories()
-    assert [c["name"] for c in cats]==["Pasta","Sabor","Aderezos","Proteínas","Vegetales"]
+    assert [c["name"] for c in cats]==["Proteínas","Vegetales","Salsas","Quesos","Aderezos","Sazonadores"]
     assert second["initialized"] is False
-    assert next(o for c in cats for o in c["options"] if o["name"]=="Camarón")["price"]==25
+    assert any(o["name"]=="Tocino" for c in cats for o in c["options"])
 
 def test_category_and_option_crud(pastas):
     cid=pastas.create_category("Quesos","multiple",False)
@@ -33,13 +33,13 @@ def test_selection_rules_and_premium_price(pastas):
     pastas.ensure_defaults()
     cats={c["name"]:c for c in pastas.list_categories(active_only=True,available_only=True)}
     ids=[]
-    for name,option in [("Pasta","Fettuccine"),("Sabor","Alfredo"),("Proteínas","Camarón"),("Vegetales","Brócoli")]:
+    for name,option in [("Proteínas","Tocino"),("Vegetales","Brócoli"),("Salsas","Alfredo")]:
         ids.append(next(o["id"] for o in cats[name]["options"] if o["name"]==option))
     snap=pastas.validate_selection(ids)
-    assert pastas.selection_total(snap)==25
-    with pytest.raises(ValidationError,match="Pasta"): pastas.validate_selection([ids[1]])
-    penne=next(o["id"] for o in cats["Pasta"]["options"] if o["name"]=="Penne")
-    with pytest.raises(ValidationError,match="máximo 1|una sola"): pastas.validate_selection(ids+[penne])
+    assert pastas.selection_total(snap)==0
+    assert {x["group"] for x in snap}=={"Proteínas","Vegetales","Salsas"}
+    with pytest.raises(ValidationError):
+        pastas.validate_selection([999999])
 
 
 def test_custom_minimum_and_maximum_selection(pastas):
@@ -70,12 +70,11 @@ def test_checkout_stores_pasta_snapshot(pastas,sales):
     pastas.ensure_defaults()
     product=pastas.db.one("SELECT id,price FROM products WHERE name='Arma tu pasta'")
     cats=pastas.list_categories(active_only=True,available_only=True)
-    ids=[c["options"][0]["id"] for c in cats if c["required"]]
-    ids.append(next(o["id"] for c in cats for o in c["options"] if o["name"]=="Camarón"))
+    ids=[next(o["id"] for c in cats for o in c["options"] if o["name"]=="Tocino")]
     snap=pastas.validate_selection(ids); unit=product["price"]+pastas.selection_total(snap)
     sales.open_session(0)
     result=sales.checkout([{"product_id":product["id"],"name":"Arma tu pasta","unit_price":unit,
         "quantity":1,"note":"","modifiers":snap}],"mesa","efectivo")
     saved=json.loads(result["items"][0]["modifiers_json"])
-    assert any(x["group"]=="Proteínas" and x["option"]=="Camarón" for x in saved)
-    assert result["items"][0]["unit_price"]==pytest.approx(120)
+    assert any(x["group"]=="Proteínas" and x["option"]=="Tocino" for x in saved)
+    assert result["items"][0]["unit_price"]==pytest.approx(95)

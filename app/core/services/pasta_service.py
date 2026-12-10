@@ -4,11 +4,12 @@ from typing import Any
 from app.core.services.validators import ValidationError
 
 DEFAULTS = [
- ("Pasta","single",True,[("Espagueti",0),("Fettuccine",0),("Penne",0),("Fusilli",0)]),
- ("Sabor","single",True,[("Boloñesa",0),("Alfredo",0),("Carbonara",0),("Pesto",0),("Alfredo con champiñones",0),("Alfredo de ajo",0)]),
- ("Aderezos","multiple",False,[("BBQ",0),("Ranch",0),("César",0),("Parmesano",0),("Extra queso",0),("Ajo tostado",0),("Aceite de oliva",0)]),
- ("Proteínas","multiple",False,[("Pollo",0),("Camarón",25),("Tocino",0),("Salchicha italiana",0),("Champiñones",0)]),
- ("Vegetales","multiple",False,[("Brócoli",0),("Pimiento morrón",0),("Espinaca",0),("Cebolla caramelizada",0),("Champiñón",0),("Jitomate cherry",0)])
+ ("Proteínas","multiple",False,[("Tiras crunchy",0),("Pollo a la plancha",0),("Longaniza local",0),("Chorizo argentino",0),("Tocino",0)]),
+ ("Vegetales","multiple",False,[("Calabaza italiana",0),("Champiñones frescos",0),("Brócoli",0),("Cebolla",0),("Zanahoria",0),("Espinaca",0),("Pimiento",0),("Elote",0),("Cilantro",0)]),
+ ("Salsas","multiple",False,[("Alfredo",0),("Cheddar",0),("X'catik",0),("Pomodoro",0),("Arrabiata",0),("Chipotle",0),("Champiñones",0),("Pasta al burro",0)]),
+ ("Quesos","multiple",False,[("Gouda",0),("Edam (de bola)",0),("Panela con especias",0),("Cheddar",0),("Mezcla de 4 quesos",0)]),
+ ("Aderezos","multiple",False,[("Bufalo",0),("BBQ",0),("Tamarindo chipotle",0),("Mango habanero",0),("Ranch",0)]),
+ ("Sazonadores","multiple",False,[("Lemon pepper",0),("Cajun",0)])
 ]
 
 class PastaService:
@@ -193,10 +194,15 @@ class PastaService:
         product=self.db.one("SELECT id FROM products WHERE name='Arma tu pasta' COLLATE NOCASE")
         pid=int(product["id"]) if product else int(self.db.execute(
             "INSERT INTO products(name,price,category_id,available) VALUES('Arma tu pasta',95,?,1)",(catid,)))
-        state=self.db.one("SELECT value FROM pasta_config_state WHERE key='initialized'")
-        if state:return {"product_id":pid,"initialized":False}
+        state=self.db.one("SELECT value FROM pasta_config_state WHERE key='defaults_version'")
+        if state and str(state.get("value") or "") == "2":
+            return {"product_id":pid,"initialized":False}
+        # Reinicia el catálogo de pastas con los nuevos insumos solicitados.
+        self.db.execute("DELETE FROM pasta_options")
+        self.db.execute("DELETE FROM pasta_categories")
+        self.db.execute("DELETE FROM pasta_config_state")
         count=self.db.one("SELECT COUNT(*) n FROM pasta_categories")
-        migrated=self._legacy_options() if int(count["n"] or 0)==0 else {}
+        migrated={}
         made_c=made_o=0
         for i,(name,mode,required,defaults) in enumerate(DEFAULTS):
             row=self.db.one("SELECT id FROM pasta_categories WHERE name=? COLLATE NOCASE",(name,))
@@ -207,6 +213,6 @@ class PastaService:
             if int(n["n"] or 0)==0:
                 for x,p,avail,sort in opts:
                     self.save_option(cid,x,p,available=avail,sort=sort); made_o+=1
-        self.db.execute("INSERT OR REPLACE INTO pasta_config_state(key,value) VALUES('initialized','1')")
+        self.db.execute("INSERT OR REPLACE INTO pasta_config_state(key,value) VALUES('defaults_version','2')")
         return {"product_id":pid,"categories_created":made_c,"options_created":made_o,
                 "legacy_options_migrated":sum(len(v) for v in migrated.values())}

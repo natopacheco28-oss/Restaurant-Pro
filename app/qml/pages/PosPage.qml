@@ -730,7 +730,6 @@ C.Page {
     PastaOrderDialog {
         id: pastaOrderDialog
         onChargePastaRequested: page.openCharge()
-        onEditOptionsRequested: page.editPastaOptionsRequested()
     }
     ChargeDialog { id: chargeDialog }
     ComandaDialog { id: comandaDialog }
