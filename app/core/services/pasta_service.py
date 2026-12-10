@@ -7,7 +7,7 @@ DEFAULTS = [
  ("Proteínas","multiple",False,[("Tiras crunchy",0),("Pollo a la plancha",0),("Longaniza local",0),("Chorizo argentino",0),("Tocino",0)]),
  ("Vegetales","multiple",False,[("Calabaza italiana",0),("Champiñones frescos",0),("Brócoli",0),("Cebolla",0),("Zanahoria",0),("Espinaca",0),("Pimiento",0),("Elote",0),("Cilantro",0)]),
  ("Salsas","multiple",False,[("Alfredo",0),("Cheddar",0),("X'catik",0),("Pomodoro",0),("Arrabiata",0),("Chipotle",0),("Champiñones",0),("Pasta al burro",0)]),
- ("Quesos","multiple",False,[("Gouda",0),("Edam (de bola)",0),("Panela con especias",0),("Cheddar",0),("Mezcla de 4 quesos",0)]),
+ ("Quesos","multiple",False,[("Gouda",0),("Edam de bola",0),("Panela con especias",0),("Cheddar",0),("Mezcla de 4 quesos",0)]),
  ("Aderezos","multiple",False,[("Bufalo",0),("BBQ",0),("Tamarindo chipotle",0),("Mango habanero",0),("Ranch",0)]),
  ("Sazonadores","multiple",False,[("Lemon pepper",0),("Cajun",0)])
 ]
@@ -215,6 +215,9 @@ class PastaService:
             "INSERT INTO products(name,price,category_id,available) VALUES('Arma tu pasta',95,?,1)",(catid,)))
         state=self.db.one("SELECT value FROM pasta_config_state WHERE key='defaults_version'")
         if state and str(state.get("value") or "") == "2":
+            # Corrige el nombre real del insumo (migración menor, sin reseed).
+            self.db.execute("UPDATE pasta_options SET name='Edam de bola' WHERE name='Edam (de bola)'")
+            self._changed()
             return {"product_id":pid,"initialized":False}
         # Reinicia el catálogo de pastas con los nuevos insumos solicitados.
         self.db.execute("DELETE FROM pasta_options")
