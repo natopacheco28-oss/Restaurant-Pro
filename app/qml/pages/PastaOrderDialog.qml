@@ -14,6 +14,7 @@ C.Dialog {
     title: "Arma tu pasta"
 
     signal chargePastaRequested()   // lo usa PosPage.qml; no quitar
+    signal addedToComanda()         // emitida al agregar con éxito
 
     property int productId: 0
     property real basePrice: 0
@@ -61,6 +62,8 @@ C.Dialog {
         if (!ids.length) { errorText = "Selecciona al menos un ingrediente."; return }
         var r = Pos.add_to_cart_with_pasta(productId, ids, note.text.trim(), extras)
         if (!r.ok) { errorText = r.message || "No se pudo agregar."; return }
+        Bridge.notify("Agregado", "Pasta agregada a la comanda.", "success")
+        addedToComanda()
         close()   // la cuenta queda abierta en el Punto de venta
     }
 

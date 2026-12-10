@@ -13,6 +13,7 @@ C.Page {
 
     PastaOrderDialog {
         id: pastaDlg
+        onAddedToComanda: window.navigate("pos")
     }
 
     Component.onCompleted: pastaDlg.openFor(productId)
