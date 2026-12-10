@@ -104,17 +104,6 @@ C.ComboBox {
                         var v = itemDel.model[control.textRole]
                         if (v !== undefined && v !== null) return String(v)
                     }
-                    // IMPORTANTE: con `required property …` Qt NO inyecta
-                    // los context properties — referir `modelData` sin más
-                    // lanza ReferenceError y ABORTA este binding (lista
-                    // vacía). Se consulta con typeof (seguro).
-                    if (typeof modelData !== "undefined"
-                            && modelData !== null) {
-                        if (typeof modelData === "object"
-                                && modelData.label !== undefined)
-                            return String(modelData.label)
-                        return String(modelData)
-                    }
                     // Arreglos de JS: el ítem llega envuelto como
                     // {modelData: …} — con `required property var model`
                     // el context property `modelData` NO existe, y sin
