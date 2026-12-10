@@ -451,7 +451,7 @@ class PosController(_Base):
         except Exception:
             return False
 
-    @Slot(int, result="QVariantList")
+    @Slot(result="QVariantList")
     def pasta_extras(self) -> list:
         try:
             return list(self.ctx.pastas.list_extras())
@@ -480,7 +480,9 @@ class PosController(_Base):
             return _fail("Producto no encontrado.")
         try:
             snapshot = self.ctx.pastas.validate_selection(option_ids)
-            unit_price = float(product["price"]) + self.ctx.pastas.selection_total(snapshot)
+            for item in snapshot:  # precio fijo: los insumos no suman
+                item["price_delta"] = 0.0
+            unit_price = float(product["price"])
         except Exception as exc:
             return _fail(str(exc))
         extra_mods = []
