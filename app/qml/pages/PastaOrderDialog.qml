@@ -20,6 +20,8 @@ C.Dialog {
     property var productData: ({})
     property var categories: []
     property var selected: ({})
+    property var optionalExtras: []
+    property var extraRows: []
     property int activeIndex: 0
     property string errorText: ""
 
@@ -35,10 +37,12 @@ C.Dialog {
         productData = result.product || {}
         categories = result.categories || []
         selected = ({})
+        optionalExtras = []
         activeIndex = categories.length ? 0 : -1
         errorText = ""
         noteField.text = ""
         searchField.text = ""
+        loadExtraRows()
         open()
     }
 
@@ -58,6 +62,32 @@ C.Dialog {
             if (qty > 0) parts.push((qty > 1 ? qty + " × " : "") + options[i].name)
         }
         return parts.length ? parts.join(", ") : "Opcional"
+    }
+
+    function loadExtraRows() {
+        var rows = Pos.pasta_extras() || []
+        var out = []
+        for (var i = 0; i < rows.length; i++) {
+            out.push({ id: i + 1, label: rows[i].name + " — " + Bridge.money(Number(rows[i].price || 0)),
+                      text: rows[i].name, search: rows[i].name, price: Number(rows[i].price || 0) })
+        }
+        extraRows = out
+    }
+
+    function addExtra(name, price) {
+        name = String(name || "").trim()
+        price = Number(price || 0)
+        if (!name || price < 0) return
+        var next = optionalExtras.slice()
+        next.push({ name: name, price: Math.round(price * 100) / 100 })
+        optionalExtras = next
+        errorText = ""
+    }
+
+    function removeExtra(index) {
+        var next = optionalExtras.slice()
+        if (index >= 0 && index < next.length) next.splice(index, 1)
+        optionalExtras = next
     }
 
     function toggleOption(option) {
@@ -91,6 +121,10 @@ C.Dialog {
                 if (qty > 0) total += Number(options[j].price || 0) * qty
             }
         }
+        var extraTotal = 0
+        for (var e = 0; e < dlg.optionalExtras.length; e++)
+            extraTotal += Number(dlg.optionalExtras[e].price || 0)
+        total += extraTotal
         return Math.round(total * 100) / 100
     }
 
@@ -112,7 +146,7 @@ C.Dialog {
         var quantities = ({})
         for (var key in selected)
             if (Number(selected[key] || 0) > 0) quantities[key] = Number(selected[key])
-        var result = Pos.add_to_cart_with_pasta(productId, quantities, noteField.text.trim())
+        var result = Pos.add_to_cart_with_pasta(productId, quantities, noteField.text.trim(), dlg.optionalExtras)
         if (!result.ok) {
             errorText = result.message || "No se pudo agregar la pasta."
             return
@@ -135,6 +169,67 @@ C.Dialog {
             }
         }
         if (sugModel.count > 0) sug.open(); else sug.close()
+    }
+
+    C.Popup {
+        id: extraPopup
+        modal: true
+        anchors.centerIn: C.Overlay.overlay
+        width: Math.min(420, parent ? parent.width - 40 : 420)
+        padding: 16
+        background: Rectangle {
+            color: T.surface
+            radius: 10
+            border.color: T.border
+            border.width: 1
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 10
+            Text {
+                text: "Agregar opcional"
+                font.pixelSize: Theme.fontSubtitle
+                font.weight: Font.DemiBold
+                color: T.text
+            }
+            SuggestField {
+                id: extraNameField
+                Layout.fillWidth: true
+                rows: dlg.extraRows
+                placeholderText: "Ej. Camarones"
+                onPicked: function(row) {
+                    extraPriceField.text = Number(row.price || 0).toFixed(2)
+                }
+            }
+            Field {
+                id: extraPriceField
+                Layout.fillWidth: true
+                placeholderOverride: "Costo adicional"
+                validator: DoubleValidator { bottom: 0; decimals: 2 }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                AppButton {
+                    variant: "secondary"
+                    text: "Cancelar"
+                    onClicked: extraPopup.close()
+                }
+                AppButton {
+                    variant: "primary"
+                    text: "Agregar"
+                    onClicked: {
+                        var nm = extraNameField.text.trim()
+                        var pr = Number(extraPriceField.text || 0)
+                        if (!nm) return
+                        dlg.addExtra(nm, pr)
+                        extraNameField.clear()
+                        extraPriceField.text = ""
+                        extraPopup.close()
+                    }
+                }
+            }
+        }
     }
 
     contentItem: ColumnLayout {
@@ -368,6 +463,64 @@ C.Dialog {
                     text: "Escribe para buscar y agregar opciones."
                     color: T.textSec
                     font.pixelSize: Theme.fontSmall
+                }
+            }
+        }
+
+        // Opcionales (ej. camarones) con costo adicional
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Text {
+                text: "Opcionales"
+                font.pixelSize: Theme.fontSmall
+                font.weight: Font.DemiBold
+                color: T.textSec
+            }
+            Item { Layout.fillWidth: true }
+            AppButton {
+                size: "small"
+                variant: "secondary"
+                iconName: "plus"
+                text: "Agregar opcional"
+                onClicked: extraPopup.open()
+            }
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: 6
+            Repeater {
+                model: dlg.optionalExtras
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    height: 28
+                    width: chipText.implicitWidth + 26
+                    radius: 14
+                    color: T.selected
+                    border.width: 1
+                    border.color: T.accent
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Text {
+                            id: chipText
+                            text: modelData.name + " (" + Bridge.money(Number(modelData.price || 0)) + ")"
+                            font.pixelSize: 12
+                            color: T.text
+                        }
+                        Text {
+                            text: "×"
+                            font.pixelSize: 12
+                            color: T.danger
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: dlg.removeExtra(index)
+                            }
+                        }
+                    }
                 }
             }
         }

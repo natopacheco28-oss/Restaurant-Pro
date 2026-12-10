@@ -451,6 +451,13 @@ class PosController(_Base):
         except Exception:
             return False
 
+    @Slot(int, result="QVariantList")
+    def pasta_extras(self) -> list:
+        try:
+            return list(self.ctx.pastas.list_extras())
+        except Exception:
+            return []
+
     @Slot(int, result="QVariantMap")
     def pasta_options(self, product_id: int) -> dict:
         product = self.ctx.catalog.get_product(int(product_id))
@@ -465,9 +472,9 @@ class PosController(_Base):
             categories=self.ctx.pastas.list_categories(
                 active_only=True, include_options=True, available_only=True))
 
-    @Slot(int, "QVariant", str, result="QVariantMap")
+    @Slot(int, "QVariant", str, "QVariant", result="QVariantMap")
     def add_to_cart_with_pasta(self, product_id: int, option_ids,
-                               note: str) -> dict:
+                               note: str, extras=None) -> dict:
         product = self.ctx.catalog.get_product(int(product_id))
         if product is None:
             return _fail("Producto no encontrado.")
@@ -476,7 +483,23 @@ class PosController(_Base):
             unit_price = float(product["price"]) + self.ctx.pastas.selection_total(snapshot)
         except Exception as exc:
             return _fail(str(exc))
-        self._push_cart_item(product, unit_price, 1.0, note, snapshot)
+        extra_mods = []
+        extra_total = 0.0
+        for item in (extras or []):
+            try:
+                name = str((item or {}).get("name") or "").strip()
+                price = round(float((item or {}).get("price") or 0), 2)
+            except (TypeError, ValueError):
+                continue
+            if not name or price < 0:
+                continue
+            extra_mods.append({"modifier_id": None, "group": "Opcionales",
+                               "option": name, "qty": 1,
+                               "price_delta": price})
+            extra_total += price
+        modifiers = list(snapshot) + extra_mods
+        unit_price = round(unit_price + extra_total, 2)
+        self._push_cart_item(product, unit_price, 1.0, note, modifiers)
         return _ok(message="Pasta agregada al ticket")
 
     @Slot(str, float, float, str, result="QVariantMap")

@@ -159,6 +159,25 @@ class PastaService:
                              "qty":quantities.get(int(o["id"]),1),"price_delta":round(float(o["price"] or 0),2)})
         return snap
 
+    EXTRA_SUGGESTIONS = [
+        ("Camarones", 45.0),
+        ("Camarón", 45.0),
+        ("Extra de queso", 15.0),
+        ("Tocino extra", 12.0),
+    ]
+
+    def list_extras(self):
+        out = []
+        seen = set()
+        for name, price in self.EXTRA_SUGGESTIONS:
+            key = str(name).strip().casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"name": str(name).strip(),
+                        "price": round(float(price), 2)})
+        return out
+
     @staticmethod
     def selection_total(snapshot):
         return round(sum(float(x.get("price_delta") or 0)*int(x.get("qty") or 1) for x in (snapshot or [])),2)
